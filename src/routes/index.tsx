@@ -23,25 +23,27 @@ const POINTS = [
 
 function Landing() {
   return (
-    <div className="min-h-dvh bg-background">
-      <div className="mx-auto flex max-w-3xl flex-col px-5 pb-16 pt-[calc(2rem+env(safe-area-inset-top))]">
-        <div className="flex items-center gap-2">
-          <span className="flex size-8 items-center justify-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground">
-            {brand.mark}
-          </span>
-          <span className="text-sm font-semibold tracking-tight">{brand.name}</span>
-        </div>
+    <div className="flex h-dvh flex-col overflow-hidden bg-background">
+      <header className="flex shrink-0 items-center justify-center gap-2 px-5 pb-2 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+        <span className="flex size-8 items-center justify-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground">
+          {brand.mark}
+        </span>
+        <span className="text-sm font-semibold tracking-tight">{brand.name}</span>
+      </header>
 
-        <h1 className="mt-12 text-[34px] font-semibold leading-[1.1] tracking-tight">
+      <div className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col justify-center px-5 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+        <h1 className="text-[clamp(24px,7vw,34px)] font-semibold leading-[1.1] tracking-tight">
           Analytics that answers one question: what made money?
         </h1>
-        <p className="mt-4 text-base leading-relaxed text-muted-foreground">{brand.description}</p>
+        <p className="mt-3 text-[clamp(13px,3.6vw,16px)] leading-snug text-muted-foreground">
+          {brand.description}
+        </p>
 
-        <p className="mt-3 text-xs text-muted-foreground">
+        <p className="mt-2 text-xs text-muted-foreground">
           No account, no email — it just works in this browser.
         </p>
 
-        <div className="mt-7 flex gap-3">
+        <div className="mt-4 flex gap-3">
           <Button asChild className="h-12 flex-1 text-base">
             <Link to="/onboarding">Get started</Link>
           </Button>
@@ -49,16 +51,16 @@ function Landing() {
 
         <Link
           to="/auth"
-          className="mt-4 text-center text-sm text-muted-foreground underline-offset-4 hover:underline"
+          className="mt-3 text-center text-sm text-muted-foreground underline-offset-4 hover:underline"
         >
           Already have a handle and PIN? Restore your workspace
         </Link>
 
-        <div className="mt-12 space-y-3">
+        <div className="mt-5 space-y-2">
           {POINTS.map(([title, body]) => (
-            <div key={title} className="rounded-2xl border border-hairline bg-surface p-4">
+            <div key={title} className="rounded-2xl border border-hairline bg-surface p-3">
               <h2 className="text-sm font-semibold">{title}</h2>
-              <p className="mt-1 text-sm text-muted-foreground">{body}</p>
+              <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">{body}</p>
             </div>
           ))}
         </div>
@@ -66,3 +68,4 @@ function Landing() {
     </div>
   );
 }
+
