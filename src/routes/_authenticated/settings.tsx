@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { AccessCard } from "@/components/access-card";
 import { AppShell } from "@/components/app-shell";
 import { Card, SectionTitle } from "@/components/data-bits";
+import { TrackerHealthCard } from "@/components/tracker-health";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -205,6 +206,8 @@ function SettingsPage() {
                 </div>
               </>
             ) : null}
+
+            <TrackerHealthCard siteId={site.id} readOnly={scope.workspace.isDemo} />
 
             <div className="flex flex-wrap gap-1.5">
               {scope.workspace.tags.map((tag) => {

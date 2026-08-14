@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { Card, Loading, SectionTitle } from "@/components/data-bits";
+import { FunnelEditor, type EditorFunnel } from "@/components/funnel-editor";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -16,29 +17,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getFunnels, getGoals } from "@/lib/analytics.functions";
-import {
-  createFunnel,
-  createGoal,
-  deleteFunnel,
-  deleteGoal,
-  listDefinitions,
-} from "@/lib/goals.functions";
+import { createGoal, deleteFunnel, deleteGoal, listDefinitions } from "@/lib/goals.functions";
 import { formatCount, formatDuration, formatPct } from "@/lib/metrics";
 import { scopeKey, useScope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
-
-/** Step types offered in the builder, mapped onto the stored path/event kinds. */
-const STEP_TYPES = [
-  { id: "page", label: "Page", kind: "path" as const, placeholder: "/checkout" },
-  { id: "event", label: "Event", kind: "event" as const, placeholder: "add_to_cart" },
-  { id: "signup", label: "Signup", kind: "event" as const, placeholder: "signup" },
-  { id: "download", label: "Download", kind: "event" as const, placeholder: "download" },
-  { id: "goal", label: "Goal", kind: "event" as const, placeholder: "goal_completed" },
-  { id: "purchase", label: "Purchase", kind: "event" as const, placeholder: "purchase" },
-] as const;
-
-type StepType = (typeof STEP_TYPES)[number]["id"];
-type BuilderStep = { type: StepType; value: string };
 
 export function FunnelsView() {
   const scope = useScope();
@@ -46,7 +28,6 @@ export function FunnelsView() {
   const fetchFunnels = useServerFn(getFunnels);
   const fetchGoals = useServerFn(getGoals);
   const fetchDefs = useServerFn(listDefinitions);
-  const addFunnel = useServerFn(createFunnel);
   const addGoal = useServerFn(createGoal);
   const removeFunnel = useServerFn(deleteFunnel);
   const removeGoal = useServerFn(deleteGoal);
@@ -56,13 +37,8 @@ export function FunnelsView() {
   const readOnly = scope.workspace.isDemo;
 
   const [funnelSheet, setFunnelSheet] = useState(false);
+  const [editing, setEditing] = useState<EditorFunnel | null>(null);
   const [goalSheet, setGoalSheet] = useState(false);
-  const [funnelName, setFunnelName] = useState("Checkout funnel");
-  const [steps, setSteps] = useState<BuilderStep[]>([
-    { type: "page", value: "/" },
-    { type: "page", value: "/checkout" },
-    { type: "page", value: "/thank-you" },
-  ]);
   const [goalName, setGoalName] = useState("");
   const [goalValue, setGoalValue] = useState("/thank-you");
 
@@ -92,29 +68,6 @@ export function FunnelsView() {
     void queryClient.invalidateQueries({ queryKey: ["goals"] });
     void queryClient.invalidateQueries({ queryKey: ["definitions"] });
   }
-
-  const saveFunnel = useMutation({
-    mutationFn: () =>
-      addFunnel({
-        data: {
-          siteId,
-          name: funnelName,
-          steps: steps
-            .filter((s) => s.value.trim())
-            .map((s) => ({
-              kind: STEP_TYPES.find((t) => t.id === s.type)!.kind,
-              value: s.value.trim(),
-              label: `${STEP_TYPES.find((t) => t.id === s.type)!.label}: ${s.value.trim()}`,
-            })),
-        },
-      }),
-    onSuccess: () => {
-      setFunnelSheet(false);
-      refresh();
-      toast.success("Funnel created");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
 
   const saveGoal = useMutation({
     mutationFn: () =>
@@ -155,7 +108,10 @@ export function FunnelsView() {
           variant="outline"
           className="mt-4 min-h-11"
           disabled={readOnly || !siteId}
-          onClick={() => setFunnelSheet(true)}
+          onClick={() => {
+            setEditing(null);
+            setFunnelSheet(true);
+          }}
         >
           <Plus className="size-4" /> New
         </Button>
@@ -180,16 +136,41 @@ export function FunnelsView() {
                         : ""}
                     </p>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="size-9 shrink-0"
-                    disabled={readOnly || dropFunnel.isPending}
-                    onClick={() => dropFunnel.mutate(funnel.id)}
-                    aria-label={`Delete ${funnel.name}`}
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-9"
+                      disabled={readOnly}
+                      onClick={() => {
+                        const def = defs.data?.funnels.find((f) => f.id === funnel.id);
+                        setEditing({
+                          id: funnel.id,
+                          name: funnel.name,
+                          steps: (def?.steps ?? []).map((s) => ({
+                            kind: s.kind,
+                            operator: s.operator,
+                            value: s.value,
+                            label: s.label,
+                          })),
+                        });
+                        setFunnelSheet(true);
+                      }}
+                      aria-label={`Edit ${funnel.name}`}
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="size-9"
+                      disabled={readOnly || dropFunnel.isPending}
+                      onClick={() => dropFunnel.mutate(funnel.id)}
+                      aria-label={`Delete ${funnel.name}`}
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -295,105 +276,13 @@ export function FunnelsView() {
         </Card>
       )}
 
-      <Drawer open={funnelSheet} onOpenChange={setFunnelSheet}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>New funnel</DrawerTitle>
-            <DrawerDescription>
-              Steps are ordered: a visitor reaches step 3 only after matching steps 1 and 2 first.
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="max-h-[70vh] space-y-3 overflow-y-auto px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-            <div className="space-y-1.5">
-              <Label htmlFor="fn-name">Name</Label>
-              <Input
-                id="fn-name"
-                className="h-11"
-                value={funnelName}
-                onChange={(e) => setFunnelName(e.target.value)}
-              />
-            </div>
-            {steps.map((step, i) => {
-              const type = STEP_TYPES.find((t) => t.id === step.type)!;
-              return (
-                <div key={i} className="space-y-1.5 rounded-xl border border-hairline p-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-muted-foreground">
-                      Step {i + 1}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-9"
-                      disabled={steps.length <= 2}
-                      onClick={() => setSteps((prev) => prev.filter((_, idx) => idx !== i))}
-                      aria-label={`Remove step ${i + 1}`}
-                    >
-                      <Trash2 className="size-4" />
-                    </Button>
-                  </div>
-                  <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-                    {STEP_TYPES.map((t) => (
-                      <button
-                        key={t.id}
-                        onClick={() =>
-                          setSteps((prev) =>
-                            prev.map((s, idx) =>
-                              idx === i
-                                ? {
-                                    type: t.id,
-                                    value: s.value && s.type === t.id ? s.value : t.placeholder,
-                                  }
-                                : s,
-                            ),
-                          )
-                        }
-                        className={cn(
-                          "shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-medium",
-                          step.type === t.id
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-hairline text-muted-foreground",
-                        )}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-                  <Input
-                    className="h-11 font-mono"
-                    value={step.value}
-                    placeholder={type.placeholder}
-                    onChange={(e) =>
-                      setSteps((prev) =>
-                        prev.map((s, idx) => (idx === i ? { ...s, value: e.target.value } : s)),
-                      )
-                    }
-                  />
-                </div>
-              );
-            })}
-            <Button
-              variant="outline"
-              className="h-11 w-full"
-              disabled={steps.length >= 10}
-              onClick={() => setSteps((prev) => [...prev, { type: "page", value: "" }])}
-            >
-              <Plus className="size-4" /> Add step
-            </Button>
-            <Button
-              className="h-11 w-full"
-              disabled={
-                saveFunnel.isPending ||
-                !funnelName.trim() ||
-                steps.filter((s) => s.value.trim()).length < 2
-              }
-              onClick={() => saveFunnel.mutate()}
-            >
-              Create funnel
-            </Button>
-          </div>
-        </DrawerContent>
-      </Drawer>
+      <FunnelEditor
+        open={funnelSheet}
+        onOpenChange={setFunnelSheet}
+        siteId={siteId}
+        funnel={editing}
+        onSaved={refresh}
+      />
 
       <Drawer open={goalSheet} onOpenChange={setGoalSheet}>
         <DrawerContent>

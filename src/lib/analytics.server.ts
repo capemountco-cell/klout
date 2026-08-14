@@ -12,9 +12,12 @@ import {
   computeFunnel,
   conversionRate,
   deltaPct,
+  makeStepMatcher,
   revenuePerVisitor,
   type AttributionModel,
+  type StepOperator,
 } from "./metrics";
+
 
 type DB = SupabaseClient<Database>;
 
@@ -328,7 +331,7 @@ export function deltas(current: Summary, previous: Summary): Deltas {
 export async function runFunnel(db: DB, funnelId: string, scope: Scope) {
   const { data: funnel } = await db
     .from("funnels")
-    .select("id, name, site_id, funnel_steps(id, position, kind, value, label)")
+    .select("id, name, site_id, funnel_steps(id, position, kind, operator, value, label)")
     .eq("id", funnelId)
     .maybeSingle();
   if (!funnel) return null;
@@ -337,13 +340,19 @@ export async function runFunnel(db: DB, funnelId: string, scope: Scope) {
     .slice()
     .sort((a, b) => a.position - b.position)
     .map((s) => ({
+      id: s.id,
       position: s.position,
       label: s.label ?? s.value,
       kind: s.kind,
+      operator: (s.operator ?? "equals") as StepOperator,
       value: s.value,
-      matcher: (path: string, event: string | null) =>
-        s.kind === "event" ? event === s.value : path === s.value,
+      matcher: makeStepMatcher(
+        s.kind === "event" ? "event" : "path",
+        (s.operator ?? "equals") as StepOperator,
+        s.value,
+      ),
     }));
+
 
   const { data: events } = await db
     .from("events")

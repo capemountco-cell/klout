@@ -6,6 +6,7 @@ import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 
 import { AppShell } from "@/components/app-shell";
 import { AttributionNote } from "@/components/attribution";
+import { ExplainButton } from "@/components/attribution-trace";
 import { BreakdownList, Card, Loading, MetricTile, SectionTitle } from "@/components/data-bits";
 import { pageTitle } from "@/lib/brand";
 import { getDashboard } from "@/lib/analytics.functions";
@@ -74,6 +75,12 @@ function DashboardPage() {
             hint={`${formatCount(data.summary.purchases)} orders`}
             emphasis
           />
+          <div className="mt-1 flex justify-end">
+            <ExplainButton
+              target={{ kind: "total" }}
+              label="Explain how total revenue is attributed"
+            />
+          </div>
 
           <div className="mt-3 grid grid-cols-2 gap-3">
             <MetricTile
@@ -169,7 +176,15 @@ function DashboardPage() {
               </button>
             ))}
           </div>
-          <BreakdownList rows={data[tab]} currency={currency} />
+          <BreakdownList
+            rows={data[tab]}
+            currency={currency}
+            onExplain={(key) => ({
+              dimension:
+                tab === "sources" ? "source" : tab === "campaigns" ? "campaign" : "landing",
+              key,
+            })}
+          />
           <AttributionNote className="mt-3" />
 
           {data.summary.mixedCurrency ? (
