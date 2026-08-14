@@ -84,9 +84,10 @@ export function WorkspaceMenu({ mark }: { mark: string }) {
   function go(action: () => void) {
     navigatedRef.current = true;
     close();
-    // Drop the overlay's own history entry before routing so Back behaves.
-    if (window.history.state?.workspaceMenu) window.history.back();
-    window.setTimeout(action, 0);
+    // Reuse the overlay's own history entry for the destination so Back
+    // returns to the previous screen instead of reopening the menu.
+    if (window.history.state?.workspaceMenu) window.history.replaceState({}, "");
+    action();
   }
 
   async function login() {
