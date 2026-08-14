@@ -2,6 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { Database } from "@/integrations/supabase/types";
+
+type Patch = Database["public"]["Tables"]["shared_dashboards"]["Update"];
 
 const configSchema = z.object({
   siteId: z.string().uuid(),
@@ -75,10 +78,7 @@ export const updateShareLink = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { sanitizeMetrics } = await import("./share-metrics");
-    type Patch = Parameters<
-      ReturnType<typeof context.supabase.from<"shared_dashboards">>["update"]
-    >[0];
-    const patch: Record<string, unknown> = {};
+    const patch: Patch = {};
     if (data.title !== undefined) patch["title"] = data.title;
     if (data.siteId !== undefined) {
       const { data: site } = await context.supabase
@@ -104,7 +104,7 @@ export const updateShareLink = createServerFn({ method: "POST" })
 
     const { data: row, error } = await context.supabase
       .from("shared_dashboards")
-      .update(patch as Patch)
+      .update(patch)
       .eq("id", data.id)
       .select(SELECT)
       .single();
