@@ -18,9 +18,8 @@ export const Route = createFileRoute("/")({
 const POINTS = [
   ["Revenue per visitor", "Every channel ranked by the money it actually produced."],
   ["First & last-touch", "Switch attribution models without re-instrumenting anything."],
-  ["Journeys", "See the exact chronological path each buyer took to checkout."],
-  ["Live", "Watch visitors and purchases land in real time."],
-];
+  ["Insights & live", "See the exact chronological path each buyer took to checkout and watch visitors and purchases land in real time."],
+] as const;
 
 function Landing() {
   return (
