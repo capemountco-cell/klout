@@ -8,6 +8,8 @@ import {
   Lightbulb,
   Route as RouteIcon,
   Settings,
+  LayoutGrid,
+  Filter,
   LogOut,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -21,17 +23,17 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { AttributionChip } from "@/components/attribution";
 import { brand } from "@/lib/brand";
-import { ATTRIBUTION_LABELS } from "@/lib/metrics";
 import { RANGES, useScope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { to: "/dashboard", label: "Revenue", icon: BarChart3 },
   { to: "/insights", label: "Insights", icon: Lightbulb },
+  { to: "/funnels", label: "Funnels", icon: Filter },
   { to: "/live", label: "Live", icon: Activity },
-  { to: "/journeys", label: "Journeys", icon: RouteIcon },
-  { to: "/settings", label: "Settings", icon: Settings },
+  { to: "/sites", label: "Sites", icon: LayoutGrid },
 ] as const;
 
 export function AppShell({
@@ -88,8 +90,14 @@ export function AppShell({
                 {scope.workspace.realWorkspaceName ?? scope.workspace.workspaceName}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => navigate({ to: "/journeys" })}>
+                <RouteIcon className="size-4" /> Journeys
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => navigate({ to: "/onboarding" })}>
+                Setup guide
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => navigate({ to: "/settings" })}>
-                Settings
+                <Settings className="size-4" /> Settings
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void switchWorkspace()}>
                 <LogOut className="size-4" /> Restore another workspace
@@ -154,16 +162,7 @@ export function AppShell({
               ))}
             </div>
 
-            <button
-              onClick={() =>
-                scope.setModel(
-                  scope.model === "first_touch" ? "last_non_direct" : "first_touch",
-                )
-              }
-              className="shrink-0 rounded-full border border-hairline bg-surface px-3 py-1.5 text-xs font-medium"
-            >
-              {ATTRIBUTION_LABELS[scope.model]}
-            </button>
+            <AttributionChip />
           </div>
         ) : null}
       </header>

@@ -639,3 +639,64 @@ export async function realtimeSnapshot(db: DB, siteIds: string[]) {
     })),
   };
 }
+
+// --------------------------------------------------------------------- goals
+
+function matches(operator: string, haystack: string, needle: string): boolean {
+  if (operator === "contains") return haystack.includes(needle);
+  if (operator === "starts_with") return haystack.startsWith(needle);
+  return haystack === needle;
+}
+
+export type GoalResult = {
+  id: string;
+  name: string;
+  siteId: string;
+  completions: number;
+  visitors: number;
+  conversionRate: number;
+};
+
+/** Count goal completions (and converting visitors) inside the scope window. */
+export async function runGoals(db: DB, scope: Scope): Promise<GoalResult[]> {
+  const { data: goals } = await db
+    .from("goals")
+    .select("id, name, site_id, goal_rules(match_type, operator, value)")
+    .in("site_id", scope.siteIds);
+  if (!goals || goals.length === 0) return [];
+
+  const { data: events } = await db
+    .from("events")
+    .select("visitor_id, site_id, type, path, name, occurred_at")
+    .in("site_id", scope.siteIds)
+    .gte("occurred_at", scope.from)
+    .lte("occurred_at", scope.to)
+    .limit(MAX_ROWS * 2);
+
+  const allVisitors = new Set((events ?? []).map((e) => e.visitor_id).filter(Boolean));
+
+  return goals.map((goal) => {
+    const rules = goal.goal_rules ?? [];
+    let completions = 0;
+    const converted = new Set<string>();
+    for (const e of events ?? []) {
+      if (e.site_id !== goal.site_id) continue;
+      const hit = rules.some((r) =>
+        r.match_type === "event"
+          ? matches(r.operator, e.name ?? "", r.value)
+          : matches(r.operator, e.path ?? "", r.value),
+      );
+      if (!hit) continue;
+      completions += 1;
+      if (e.visitor_id) converted.add(e.visitor_id);
+    }
+    return {
+      id: goal.id,
+      name: goal.name,
+      siteId: goal.site_id,
+      completions,
+      visitors: converted.size,
+      conversionRate: allVisitors.size > 0 ? converted.size / allVisitors.size : 0,
+    };
+  });
+}

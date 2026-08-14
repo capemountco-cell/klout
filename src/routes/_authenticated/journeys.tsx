@@ -4,6 +4,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
+import { AttributionNote } from "@/components/attribution";
 import { Card, Loading } from "@/components/data-bits";
 import { pageTitle } from "@/lib/brand";
 import { getJourneys } from "@/lib/analytics.functions";
@@ -50,6 +51,7 @@ function JourneysPage() {
 
   return (
     <AppShell title="Journeys" subtitle="First touch to purchase, in order">
+      <AttributionNote className="mb-4" />
       <div className="mb-3 flex gap-1.5">
         {[
           { id: true, label: "Buyers" },

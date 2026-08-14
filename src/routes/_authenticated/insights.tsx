@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
 import { AppShell } from "@/components/app-shell";
+import { AttributionNote } from "@/components/attribution";
 import { Card, Loading, SectionTitle } from "@/components/data-bits";
 import { pageTitle } from "@/lib/brand";
 import { getDashboard, getFunnels } from "@/lib/analytics.functions";
@@ -60,6 +61,7 @@ function InsightsPage() {
 
   return (
     <AppShell title="Insights" subtitle="Ranked by revenue impact">
+      <AttributionNote className="mb-4" />
       {isPending || !data ? (
         <Loading rows={4} />
       ) : (

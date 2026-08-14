@@ -5,11 +5,11 @@ import { useState } from "react";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 
 import { AppShell } from "@/components/app-shell";
+import { AttributionNote } from "@/components/attribution";
 import { BreakdownList, Card, Loading, MetricTile, SectionTitle } from "@/components/data-bits";
 import { pageTitle } from "@/lib/brand";
 import { getDashboard } from "@/lib/analytics.functions";
 import {
-  ATTRIBUTION_EXPLAINERS,
   formatCount,
   formatDuration,
   formatMoney,
@@ -168,9 +168,7 @@ function DashboardPage() {
             ))}
           </div>
           <BreakdownList rows={data[tab]} currency={currency} />
-          <p className="mt-2 px-1 text-[11px] leading-relaxed text-muted-foreground">
-            {ATTRIBUTION_EXPLAINERS[scope.model]}
-          </p>
+          <AttributionNote className="mt-3" />
 
           {data.summary.mixedCurrency ? (
             <p className="mt-3 rounded-xl bg-muted p-3 text-[11px] text-muted-foreground">
