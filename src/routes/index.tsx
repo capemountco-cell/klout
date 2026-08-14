@@ -1,24 +1,58 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 
-// No head() here: the home route inherits title/description/og/twitter from
-// __root.tsx, and ships no og:image so serve-time hosting can inject the
-// project's social preview (explicit og:image or latest screenshot).
+import { Button } from "@/components/ui/button";
+import { brand } from "@/lib/brand";
+
 export const Route = createFileRoute("/")({
-  component: Index,
+  head: () => ({
+    meta: [
+      { title: `${brand.name} — ${brand.tagline}` },
+      { name: "description", content: brand.description },
+      { property: "og:title", content: `${brand.name} — ${brand.tagline}` },
+      { property: "og:description", content: brand.description },
+    ],
+  }),
+  component: Landing,
 });
 
-// IMPORTANT: Replace this placeholder. See ./README.md for routing conventions.
-function Index() {
+const POINTS = [
+  ["Revenue per visitor", "Every channel ranked by the money it actually produced."],
+  ["First & last-touch", "Switch attribution models without re-instrumenting anything."],
+  ["Journeys", "See the exact chronological path each buyer took to checkout."],
+  ["Live", "Watch visitors and purchases land in real time."],
+];
+
+function Landing() {
   return (
-    <div
-      className="flex min-h-screen items-center justify-center"
-      style={{ backgroundColor: "#fcfbf8" }}
-    >
-      <img
-        data-lovable-blank-page-placeholder="REMOVE_THIS"
-        src="https://cdn.gpteng.co/blank-app-v1.svg"
-        alt="Your app will live here!"
-      />
+    <div className="min-h-dvh bg-background">
+      <div className="mx-auto flex max-w-3xl flex-col px-5 pb-16 pt-[calc(2rem+env(safe-area-inset-top))]">
+        <div className="flex items-center gap-2">
+          <span className="flex size-8 items-center justify-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground">
+            {brand.mark}
+          </span>
+          <span className="text-sm font-semibold tracking-tight">{brand.name}</span>
+        </div>
+
+        <h1 className="mt-12 text-[34px] font-semibold leading-[1.1] tracking-tight">
+          Analytics that answers one question: what made money?
+        </h1>
+        <p className="mt-4 text-base leading-relaxed text-muted-foreground">{brand.description}</p>
+
+        <div className="mt-7 flex gap-3">
+          <Button asChild className="h-12 flex-1 text-base">
+            <Link to="/auth">Get started</Link>
+          </Button>
+        </div>
+
+        <div className="mt-12 space-y-3">
+          {POINTS.map(([title, body]) => (
+            <div key={title} className="rounded-2xl border border-hairline bg-surface p-4">
+              <h2 className="text-sm font-semibold">{title}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{body}</p>
+            </div>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
