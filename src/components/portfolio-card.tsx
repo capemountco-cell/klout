@@ -155,6 +155,7 @@ export function PortfolioCard({
   onOpen,
   onToggleSelect,
   onMenu,
+  cardRef,
 }: {
   site: { id: string; name: string; domain: string | null; currency: string };
   stats: SiteStats;
@@ -167,6 +168,8 @@ export function PortfolioCard({
   onOpen: () => void;
   onToggleSelect: () => void;
   onMenu: () => void;
+  /** Ref callback used by the Portfolio to track on-screen cards. */
+  cardRef?: (el: HTMLElement | null) => void;
 }) {
   const accent = ACCENT[state.state];
   const dimmed = state.state === "inactive" || state.state === "tracker_issue";
@@ -177,8 +180,12 @@ export function PortfolioCard({
   const emphasised = state.state === "top";
   const hot = state.state === "viral" || state.state === "surging";
 
+  const newActivity = prev <= 0 && total > 0;
+
   return (
     <div
+      ref={cardRef}
+      data-site-id={site.id}
       className={cn(
         "relative rounded-2xl border border-hairline bg-surface p-4",
         dimmed && "bg-surface/70",
@@ -254,7 +261,11 @@ export function PortfolioCard({
             </span>
           </p>
           <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-            <Delta value={change} />
+            {newActivity ? (
+              <span className="font-semibold text-positive">New activity</span>
+            ) : (
+              <Delta value={change} />
+            )}
             <span>vs previous 30 days</span>
           </div>
         </div>
