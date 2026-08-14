@@ -2,6 +2,7 @@ import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { formatCount, formatDelta, formatMoney, formatPct } from "@/lib/metrics";
+import { ExplainButton } from "@/components/attribution-trace";
 import { cn } from "@/lib/utils";
 
 export function Card({
@@ -107,10 +108,13 @@ export function BreakdownList({
   rows,
   currency,
   emptyLabel = "No data in this period",
+  onExplain,
 }: {
   rows: BreakdownItem[];
   currency: string;
   emptyLabel?: string;
+  /** When provided, each row gets a "Why?" trace affordance for the returned target. */
+  onExplain?: (key: string) => { dimension: "source" | "campaign" | "landing"; key: string };
 }) {
   if (rows.length === 0) {
     return <p className="px-1 py-6 text-center text-sm text-muted-foreground">{emptyLabel}</p>;
@@ -136,9 +140,17 @@ export function BreakdownList({
                 {formatPct(row.conversionRate)} CVR
               </p>
             </div>
-            <p className="shrink-0 text-sm font-semibold tabular-nums">
-              {formatMoney(row.revenueMinor, currency, { compact: true })}
-            </p>
+            <div className="flex shrink-0 items-center gap-1">
+              <p className="text-sm font-semibold tabular-nums">
+                {formatMoney(row.revenueMinor, currency, { compact: true })}
+              </p>
+              {onExplain ? (
+                <ExplainButton
+                  target={{ kind: "dimension", ...onExplain(row.key) }}
+                  label={`Explain revenue attributed to ${row.key}`}
+                />
+              ) : null}
+            </div>
           </div>
         </div>
       ))}
