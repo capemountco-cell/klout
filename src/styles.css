@@ -137,6 +137,16 @@
 
 }
 
+.dark {
+  /* High-contrast grayscale equivalents on dark surfaces. */
+  --breakdown-active: oklch(0.99 0 0);
+  --breakdown-active-foreground: oklch(0.17 0.005 285);
+  --breakdown-medium: oklch(0.55 0.02 285);
+  --breakdown-medium-foreground: oklch(0.99 0 0);
+  --breakdown-inactive: oklch(0.2 0.005 285);
+  --breakdown-inactive-foreground: oklch(0.99 0 0);
+}
+
 @layer base {
   * {
     border-color: var(--color-border);
