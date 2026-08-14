@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Copy, Plus, Search, Tag as TagIcon, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { AppShell } from "@/components/app-shell";
 import { Card, SectionTitle } from "@/components/data-bits";
+import { SitePerformance } from "@/components/site-performance";
 import { Button } from "@/components/ui/button";
 import {
   Drawer,
@@ -18,9 +19,19 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { brand, pageTitle } from "@/lib/brand";
+import { getPortfolio } from "@/lib/portfolio.functions";
+import type { PortfolioSite } from "@/lib/portfolio.server";
 import { useScope } from "@/lib/scope";
+import {
+  classifySite,
+  PORTFOLIO_METRICS,
+  rankPortfolio,
+  type PortfolioMetric,
+  type SiteStats,
+} from "@/lib/site-state";
 import { cn } from "@/lib/utils";
 import { createSite, deleteTag, updateSite, upsertTag } from "@/lib/workspace.functions";
+
 
 export const Route = createFileRoute("/_authenticated/sites")({
   head: () => ({
@@ -41,6 +52,21 @@ export const Route = createFileRoute("/_authenticated/sites")({
 
 const TAG_COLORS = ["#16a34a", "#2563eb", "#db2777", "#ea580c", "#7c3aed", "#0891b2"];
 
+/** Sites without a loaded row are treated as zero, but never as "inactive"
+ * unless their tracker is healthy — classifySite handles that. */
+function toStats(siteId: string, row: PortfolioSite | undefined): SiteStats {
+  return {
+    siteId,
+    visitors30: row?.visitors30 ?? 0,
+    pageviews30: row?.pageviews30 ?? 0,
+    revenueMinor30: row?.revenueMinor30 ?? 0,
+    liveVisitors: row?.liveVisitors ?? 0,
+    expectedLive: row?.expectedLive ?? 0,
+    events30: row?.events30 ?? 0,
+    lastEventAt: row?.lastEventAt ?? null,
+  };
+}
+
 function SitesPage() {
   const scope = useScope();
   const navigate = useNavigate();
@@ -49,6 +75,7 @@ function SitesPage() {
   const update = useServerFn(updateSite);
   const tagUpsert = useServerFn(upsertTag);
   const tagDelete = useServerFn(deleteTag);
+  const fetchPortfolio = useServerFn(getPortfolio);
 
   const [query, setQuery] = useState("");
   const [activeTags, setActiveTags] = useState<string[]>([]);
@@ -58,22 +85,57 @@ function SitesPage() {
   const [domain, setDomain] = useState("");
   const [tagName, setTagName] = useState("");
   const [created, setCreated] = useState<{ publicKey: string; secret: string } | null>(null);
+  const [metric, setMetric] = useState<PortfolioMetric>("visitors");
 
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const readOnly = scope.workspace.isDemo;
 
+  const allSiteIds = useMemo(
+    () => scope.workspace.sites.map((s) => s.id),
+    [scope.workspace.sites],
+  );
+
+  const portfolio = useQuery({
+    queryKey: ["portfolio", allSiteIds],
+    enabled: allSiteIds.length > 0,
+    refetchInterval: 30_000,
+    queryFn: () => fetchPortfolio({ data: { siteIds: allSiteIds } }),
+  });
+
+  const statsBySite = useMemo(() => {
+    const map = new Map<string, PortfolioSite>();
+    for (const row of portfolio.data ?? []) map.set(row.siteId, row);
+    return map;
+  }, [portfolio.data]);
+
+  /** The ranking group is the whole portfolio, or the selected tag group. */
+  const rankGroup = useMemo(
+    () =>
+      scope.workspace.sites.filter(
+        (site) => activeTags.length === 0 || activeTags.every((id) => site.tagIds.includes(id)),
+      ),
+    [scope.workspace.sites, activeTags],
+  );
+
+  const ranking = useMemo(
+    () =>
+      rankPortfolio(
+        rankGroup.map((site) => toStats(site.id, statsBySite.get(site.id))),
+        metric,
+      ),
+    [rankGroup, statsBySite, metric],
+  );
+
   const sites = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return scope.workspace.sites.filter((site) => {
-      const matchesQuery =
+    return rankGroup.filter(
+      (site) =>
         !q ||
         site.name.toLowerCase().includes(q) ||
-        (site.domain ?? "").toLowerCase().includes(q);
-      const matchesTags =
-        activeTags.length === 0 || activeTags.every((id) => site.tagIds.includes(id));
-      return matchesQuery && matchesTags;
-    });
-  }, [scope.workspace.sites, query, activeTags]);
+        (site.domain ?? "").toLowerCase().includes(q),
+    );
+  }, [rankGroup, query]);
+
 
   const addSite = useMutation({
     mutationFn: () => create({ data: { name, domain, currency: "USD", timezone: "UTC" } }),
@@ -181,7 +243,28 @@ function SitesPage() {
         </button>
       </div>
 
-      <SectionTitle hint={`${sites.length} shown`}>Portfolio</SectionTitle>
+      <div className="mt-4 flex items-center justify-between gap-2">
+        <SectionTitle hint={`${sites.length} shown`}>Portfolio</SectionTitle>
+      </div>
+      <div
+        className="mb-3 flex gap-1 rounded-full bg-muted p-1"
+        role="group"
+        aria-label="Rank portfolio by"
+      >
+        {PORTFOLIO_METRICS.map((m) => (
+          <button
+            key={m.id}
+            onClick={() => setMetric(m.id)}
+            aria-pressed={metric === m.id}
+            className={cn(
+              "flex-1 rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground",
+              metric === m.id && "bg-surface text-foreground shadow-sm",
+            )}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
       <div className="space-y-3">
         {sites.length === 0 ? (
           <Card>
@@ -190,8 +273,17 @@ function SitesPage() {
             </p>
           </Card>
         ) : null}
-        {sites.map((site) => (
-          <Card key={site.id} className="space-y-3">
+        {sites.map((site) => {
+          const stats = toStats(site.id, statsBySite.get(site.id));
+          const state = classifySite({
+            stats,
+            hasKey: Boolean(site.publicKey),
+            metric,
+            ranking: ranking.get(site.id),
+            siteName: site.name,
+          });
+          return (
+          <Card key={site.id} className={cn("space-y-3", state.state === "inactive" && "bg-surface/70")}>
             <div className="flex items-start justify-between gap-3">
               <button
                 className="min-w-0 flex-1 text-left"
@@ -208,17 +300,16 @@ function SitesPage() {
                     : "no events yet"}
                 </p>
               </button>
-              <span
-                className={cn(
-                  "mt-1 size-2 shrink-0 rounded-full",
-                  site.lastEventAt &&
-                    Date.now() - new Date(site.lastEventAt).getTime() < 30 * 60_000
-                    ? "bg-positive"
-                    : "bg-muted-foreground/30",
-                )}
-                aria-hidden
-              />
             </div>
+
+            <SitePerformance
+              state={state}
+              stats={stats}
+              series={statsBySite.get(site.id)?.series ?? []}
+              metric={metric}
+              currency={site.currency}
+            />
+
 
             {site.publicKey ? (
               <button
@@ -253,7 +344,8 @@ function SitesPage() {
               })}
             </div>
           </Card>
-        ))}
+          );
+        })}
       </div>
 
       <Button
