@@ -366,9 +366,33 @@ export const Route = createFileRoute("/api/public/collect")({
           idempotency_key: body.eid,
           occurred_at: nowIso,
         });
-        if (eventError && !eventError.message.includes("duplicate")) {
+        const duplicate = Boolean(eventError?.message.includes("duplicate"));
+        if (eventError && !duplicate) {
+          await logIngest(supabaseAdmin, {
+            siteId: site.id,
+            accepted: false,
+            status: 500,
+            hostname: observedHost,
+            eventType: body.type,
+            path,
+            trackerVersion: version,
+            errorCategory: "server_error",
+            detail: eventError.message,
+          });
           return json({ error: "event rejected" }, 500);
         }
+
+        await logIngest(supabaseAdmin, {
+          siteId: site.id,
+          accepted: !duplicate,
+          status: duplicate ? 409 : 200,
+          hostname: observedHost,
+          eventType: body.type,
+          path,
+          trackerVersion: version,
+          errorCategory: duplicate ? "duplicate_event" : null,
+          detail: duplicate ? "Same event id already stored; ignored safely." : null,
+        });
 
         await supabaseAdmin.from("sites").update({ last_event_at: nowIso }).eq("id", site.id);
         if (BILLABLE.has(body.type)) {
@@ -377,6 +401,7 @@ export const Route = createFileRoute("/api/public/collect")({
         }
 
         return json({ ok: true });
+
       },
     },
   },
