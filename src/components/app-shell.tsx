@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { AttributionChip } from "@/components/attribution";
 import { SiteSelector } from "@/components/site-selector";
+import { AddWebsiteSheet } from "@/components/add-website-sheet";
 import { WorkspaceMenu } from "@/components/workspace-menu";
 import { brand } from "@/lib/brand";
 import { RANGES, useScope } from "@/lib/scope";
@@ -51,6 +52,7 @@ export function AppShell({
             ) : null}
           </div>
           <WorkspaceMenu mark={brand.mark} />
+          <AddWebsiteSheet />
         </div>
 
         {showScope ? (

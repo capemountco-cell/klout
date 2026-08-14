@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
+import { openAddWebsite } from "@/lib/add-website";
 import { useScope } from "@/lib/scope";
 
 /**
@@ -160,9 +161,7 @@ export function WorkspaceMenu({ mark }: { mark: string }) {
 
             <div className="py-8">
               <button
-                onClick={() =>
-                  go(() => navigate({ to: "/stats", search: { scope: "portfolio", add: true } }))
-                }
+                onClick={() => go(() => openAddWebsite())}
                 className="min-h-14 w-full rounded-full bg-primary px-6 text-base font-semibold text-primary-foreground"
               >
                 + Add a website
