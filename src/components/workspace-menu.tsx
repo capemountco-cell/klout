@@ -19,6 +19,8 @@ export function WorkspaceMenu({ mark }: { mark: string }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  /** Set when a row navigates, so the history cleanup does not undo the route. */
+  const navigatedRef = useRef(false);
 
   const close = useCallback(() => setOpen(false), []);
 
@@ -74,13 +76,17 @@ export function WorkspaceMenu({ mark }: { mark: string }) {
     window.addEventListener("popstate", onPop);
     return () => {
       window.removeEventListener("popstate", onPop);
-      if (window.history.state?.workspaceMenu) window.history.back();
+      if (!navigatedRef.current && window.history.state?.workspaceMenu) window.history.back();
+      navigatedRef.current = false;
     };
   }, [open]);
 
   function go(action: () => void) {
+    navigatedRef.current = true;
     close();
-    action();
+    // Drop the overlay's own history entry before routing so Back behaves.
+    if (window.history.state?.workspaceMenu) window.history.back();
+    window.setTimeout(action, 0);
   }
 
   async function login() {
