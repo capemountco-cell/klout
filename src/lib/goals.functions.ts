@@ -194,7 +194,7 @@ export const listDefinitions = createServerFn({ method: "POST" })
         .order("created_at", { ascending: true }),
       context.supabase
         .from("funnels")
-        .select("id, name, site_id, funnel_steps(position, kind, value, label)")
+        .select("id, name, site_id, funnel_steps(id, position, kind, operator, value, label)")
         .in("site_id", data.siteIds)
         .order("created_at", { ascending: true }),
     ]);
@@ -216,7 +216,14 @@ export const listDefinitions = createServerFn({ method: "POST" })
         steps: (f.funnel_steps ?? [])
           .slice()
           .sort((a, b) => a.position - b.position)
-          .map((s) => ({ position: s.position, kind: s.kind, value: s.value, label: s.label })),
+          .map((s) => ({
+            id: s.id,
+            position: s.position,
+            kind: s.kind as "path" | "event",
+            operator: (s.operator ?? "equals") as "equals" | "contains" | "starts_with" | "regex",
+            value: s.value,
+            label: s.label,
+          })),
       })),
     };
   });
