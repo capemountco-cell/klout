@@ -138,6 +138,7 @@ export type Database = {
           id: string
           kind: string
           label: string | null
+          operator: string
           position: number
           value: string
         }
@@ -146,6 +147,7 @@ export type Database = {
           id?: string
           kind?: string
           label?: string | null
+          operator?: string
           position: number
           value: string
         }
@@ -154,6 +156,7 @@ export type Database = {
           id?: string
           kind?: string
           label?: string | null
+          operator?: string
           position?: number
           value?: string
         }
@@ -253,6 +256,59 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "goals_site_id_fkey"
+            columns: ["site_id"]
+            isOneToOne: false
+            referencedRelation: "sites"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ingest_log: {
+        Row: {
+          accepted: boolean
+          detail: string | null
+          error_category: string | null
+          event_type: string | null
+          hostname: string | null
+          id: string
+          is_diagnostic: boolean
+          occurred_at: string
+          path: string | null
+          site_id: string
+          status: number
+          tracker_version: string | null
+        }
+        Insert: {
+          accepted: boolean
+          detail?: string | null
+          error_category?: string | null
+          event_type?: string | null
+          hostname?: string | null
+          id?: string
+          is_diagnostic?: boolean
+          occurred_at?: string
+          path?: string | null
+          site_id: string
+          status: number
+          tracker_version?: string | null
+        }
+        Update: {
+          accepted?: boolean
+          detail?: string | null
+          error_category?: string | null
+          event_type?: string | null
+          hostname?: string | null
+          id?: string
+          is_diagnostic?: boolean
+          occurred_at?: string
+          path?: string | null
+          site_id?: string
+          status?: number
+          tracker_version?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ingest_log_site_id_fkey"
             columns: ["site_id"]
             isOneToOne: false
             referencedRelation: "sites"
@@ -518,6 +574,53 @@ export type Database = {
             columns: ["visitor_id"]
             isOneToOne: false
             referencedRelation: "visitors"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      site_diagnostics: {
+        Row: {
+          checked_url: string | null
+          detail: string | null
+          error_category: string | null
+          http_status: number | null
+          key_found: boolean
+          last_check_at: string
+          observed_hostname: string | null
+          script_found: boolean
+          site_id: string
+          tracker_version: string | null
+        }
+        Insert: {
+          checked_url?: string | null
+          detail?: string | null
+          error_category?: string | null
+          http_status?: number | null
+          key_found?: boolean
+          last_check_at?: string
+          observed_hostname?: string | null
+          script_found?: boolean
+          site_id: string
+          tracker_version?: string | null
+        }
+        Update: {
+          checked_url?: string | null
+          detail?: string | null
+          error_category?: string | null
+          http_status?: number | null
+          key_found?: boolean
+          last_check_at?: string
+          observed_hostname?: string | null
+          script_found?: boolean
+          site_id?: string
+          tracker_version?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "site_diagnostics_site_id_fkey"
+            columns: ["site_id"]
+            isOneToOne: true
+            referencedRelation: "sites"
             referencedColumns: ["id"]
           },
         ]
