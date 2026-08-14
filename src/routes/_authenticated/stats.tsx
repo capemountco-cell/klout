@@ -10,11 +10,12 @@ import { pageTitle } from "@/lib/brand";
 import { useScope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 
-type StatsSearch = { scope?: "portfolio" | "site" | undefined };
+type StatsSearch = { scope?: "portfolio" | "site" | undefined; add?: true | undefined };
 
 export const Route = createFileRoute("/_authenticated/stats")({
   validateSearch: (search: Record<string, unknown>): StatsSearch => ({
     scope: search["scope"] === "portfolio" ? "portfolio" : undefined,
+    add: search["add"] === true || search["add"] === "true" ? true : undefined,
   }),
   head: () => ({
     meta: [
@@ -41,7 +42,9 @@ type Tab = "portfolio" | "overview" | "live";
 function StatsPage() {
   const scope = useScope();
   const search = Route.useSearch();
-  const [tab, setTab] = useState<Tab>(search.scope === "portfolio" ? "portfolio" : "overview");
+  const [tab, setTab] = useState<Tab>(
+    search.scope === "portfolio" || search.add ? "portfolio" : "overview",
+  );
 
   const isPortfolio = tab === "portfolio";
 
@@ -83,7 +86,7 @@ function StatsPage() {
       </div>
 
       {isPortfolio ? (
-        <PortfolioView onOpenSite={() => setTab("overview")} />
+        <PortfolioView onOpenSite={() => setTab("overview")} openAdd={search.add ?? false} />
       ) : !scope.siteId ? (
         <Card>
           <p className="text-sm text-muted-foreground">

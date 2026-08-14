@@ -1,29 +1,10 @@
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
-import {
-  Activity,
-  BarChart3,
-  ChevronLeft,
-  ChevronRight,
-  Lightbulb,
-  Route as RouteIcon,
-  Settings,
-  LayoutGrid,
-  LogOut,
-} from "lucide-react";
+import { Link, useRouterState } from "@tanstack/react-router";
+import { Activity, BarChart3, ChevronLeft, ChevronRight, Lightbulb } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { AttributionChip } from "@/components/attribution";
 import { SiteSelector } from "@/components/site-selector";
+import { WorkspaceMenu } from "@/components/workspace-menu";
 import { brand } from "@/lib/brand";
 import { RANGES, useScope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
@@ -51,15 +32,7 @@ export function AppShell({
   showPeriodNav?: boolean;
 }) {
   const scope = useScope();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-
-  async function switchWorkspace() {
-    await queryClient.cancelQueries();
-    queryClient.clear();
-    navigate({ to: "/auth" });
-  }
 
   return (
     <div className="min-h-dvh overflow-x-hidden bg-background pb-[calc(4.75rem+env(safe-area-inset-bottom))]">
@@ -77,34 +50,7 @@ export function AppShell({
               <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
             ) : null}
           </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="icon" className="size-11 shrink-0 rounded-full">
-                <span className="text-sm font-semibold">{brand.mark}</span>
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuLabel className="truncate">
-                {scope.workspace.realWorkspaceName ?? scope.workspace.workspaceName}
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => navigate({ to: "/stats", search: { scope: "portfolio" } })}>
-                <LayoutGrid className="size-4" /> Manage sites
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => navigate({ to: "/journeys" })}>
-                <RouteIcon className="size-4" /> Journeys
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => navigate({ to: "/onboarding" })}>
-                Setup guide
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => navigate({ to: "/settings" })}>
-                <Settings className="size-4" /> Settings
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void switchWorkspace()}>
-                <LogOut className="size-4" /> Restore another workspace
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <WorkspaceMenu mark={brand.mark} />
         </div>
 
         {showScope ? (
