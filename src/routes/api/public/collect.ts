@@ -10,14 +10,29 @@ import {
   normalizeSource,
   rateLimit,
 } from "@/lib/ingest.server";
+import { hostnameOf, logIngest } from "@/lib/tracker.server";
 import { countryFrom, parseUserAgent } from "@/lib/ua.server";
+
+const EVENT_TYPES = [
+  "pageview",
+  "custom",
+  "identify",
+  "engagement",
+  "error",
+  "vital",
+  "share",
+] as const;
 
 const payloadSchema = z.object({
   key: z.string().min(6).max(120),
   vid: z.string().min(6).max(80),
   sid: z.string().min(6).max(80),
   eid: z.string().min(6).max(80),
-  type: z.enum(["pageview", "custom", "identify", "engagement", "error", "vital", "share"]),
+  type: z.enum(EVENT_TYPES),
+  /** Tracker script version. Absent on pre-v3 snippets, which stay supported. */
+  v: z.string().max(20).optional().nullable(),
+  /** Synthetic diagnostic ping: validated end to end, never stored as analytics. */
+  diag: z.boolean().optional(),
   name: z.string().max(120).optional().nullable(),
   path: z.string().max(512).optional().nullable(),
   href: z.string().max(1024).optional().nullable(),
@@ -44,11 +59,29 @@ const payloadSchema = z.object({
 /** Event types that count towards billable usage. */
 const BILLABLE = new Set(["pageview", "custom", "identify", "share"]);
 
+/** Best-effort site lookup so even malformed requests can be explained. */
+async function siteIdForKey(
+  admin: Awaited<typeof import("@/integrations/supabase/client.server")>["supabaseAdmin"],
+  key: unknown,
+): Promise<string | null> {
+  if (typeof key !== "string" || key.length < 6 || key.length > 120) return null;
+  const { data } = await admin
+    .from("tracking_keys")
+    .select("site_id")
+    .eq("public_key", key)
+    .maybeSingle();
+  return data?.site_id ?? null;
+}
+
 export const Route = createFileRoute("/api/public/collect")({
   server: {
     handlers: {
       OPTIONS: async () => new Response(null, { status: 204, headers: corsHeaders }),
       POST: async ({ request }) => {
+        const originHost =
+          hostnameOf(request.headers.get("origin")) ??
+          hostnameOf(request.headers.get("referer"));
+
         let raw: unknown;
         try {
           raw = await request.json();
@@ -56,12 +89,52 @@ export const Route = createFileRoute("/api/public/collect")({
           return json({ error: "invalid json" }, 400);
         }
         const parsed = payloadSchema.safeParse(raw);
-        if (!parsed.success) return json({ error: "invalid payload" }, 400);
-        const body = parsed.data;
-
-        if (!rateLimit(`collect:${body.key}`, 1200)) return json({ error: "rate limited" }, 429);
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+        if (!parsed.success) {
+          const candidate = (raw as { key?: unknown } | null)?.key;
+          const siteId = await siteIdForKey(supabaseAdmin, candidate);
+          if (siteId) {
+            const issue = parsed.error.issues[0];
+            const missing = issue?.code === "invalid_type" && issue.message.includes("expected");
+            const badType = issue?.path?.[0] === "type";
+            await logIngest(supabaseAdmin, {
+              siteId,
+              accepted: false,
+              status: 400,
+              hostname: originHost,
+              errorCategory: badType
+                ? "unsupported_event_type"
+                : missing
+                  ? "missing_field"
+                  : "malformed_event",
+              detail: `${issue?.path?.join(".") ?? "payload"}: ${issue?.message ?? "invalid"}`,
+            });
+          }
+          return json({ error: "invalid payload" }, 400);
+        }
+        const body = parsed.data;
+        const version = body.v ?? null;
+        const diagnostic = body.diag === true;
+
+        if (!rateLimit(`collect:${body.key}`, 1200)) {
+          const siteId = await siteIdForKey(supabaseAdmin, body.key);
+          if (siteId) {
+            await logIngest(supabaseAdmin, {
+              siteId,
+              accepted: false,
+              status: 429,
+              hostname: originHost,
+              eventType: body.type,
+              path: body.path ?? null,
+              trackerVersion: version,
+              errorCategory: "rate_limited",
+              detail: "More than 1200 events in one minute for this key.",
+            });
+          }
+          return json({ error: "rate limited" }, 429);
+        }
 
         const { data: keyRow } = await supabaseAdmin
           .from("tracking_keys")
@@ -69,7 +142,21 @@ export const Route = createFileRoute("/api/public/collect")({
           .eq("public_key", body.key)
           .maybeSingle();
 
-        if (!keyRow || keyRow.revoked_at) return json({ error: "unknown key" }, 404);
+        if (!keyRow || keyRow.revoked_at) {
+          if (keyRow?.site_id) {
+            await logIngest(supabaseAdmin, {
+              siteId: keyRow.site_id,
+              accepted: false,
+              status: 404,
+              hostname: originHost,
+              eventType: body.type,
+              trackerVersion: version,
+              errorCategory: "invalid_site_key",
+              detail: "This tracking key has been revoked.",
+            });
+          }
+          return json({ error: "unknown key" }, 404);
+        }
         const site = keyRow.sites as unknown as {
           id: string;
           workspace_id: string;
@@ -78,7 +165,22 @@ export const Route = createFileRoute("/api/public/collect")({
         };
 
         const origin = request.headers.get("origin");
+
+        const observedHost = originHost ?? hostnameOf(body.href);
+
         if (!hostAllowed(site.allowed_hosts ?? [], origin ?? body.href ?? null)) {
+          await logIngest(supabaseAdmin, {
+            siteId: site.id,
+            accepted: false,
+            status: 403,
+            isDiagnostic: diagnostic,
+            hostname: observedHost,
+            eventType: body.type,
+            path: body.path ?? null,
+            trackerVersion: version,
+            errorCategory: "domain_mismatch",
+            detail: `Allowed: ${(site.allowed_hosts ?? []).join(", ") || "(none configured)"}`,
+          });
           return json({ error: "host not allowed" }, 403);
         }
 
@@ -88,6 +190,27 @@ export const Route = createFileRoute("/api/public/collect")({
         const { browser, os } = parseUserAgent(request.headers.get("user-agent"));
         const country = countryFrom(request.headers);
         const viewport = body.viewport ?? null;
+
+        // ---- diagnostic ping ----------------------------------------------
+        // Validated by the exact same pipeline (schema, key, host, rate limit)
+        // then stopped here: no visitor, session, event, purchase or usage row
+        // is written, so production analytics can never see it.
+        if (diagnostic) {
+          await logIngest(supabaseAdmin, {
+            siteId: site.id,
+            accepted: true,
+            status: 200,
+            isDiagnostic: true,
+            hostname: observedHost,
+            eventType: body.type,
+            path,
+            trackerVersion: version,
+            detail: "Synthetic test event — excluded from all analytics.",
+          });
+          return json({ ok: true, diagnostic: true });
+        }
+
+
 
         // ---- visitor (first / last touch, direct never overwrites) ----
         const { data: existingVisitor } = await supabaseAdmin
@@ -243,9 +366,33 @@ export const Route = createFileRoute("/api/public/collect")({
           idempotency_key: body.eid,
           occurred_at: nowIso,
         });
-        if (eventError && !eventError.message.includes("duplicate")) {
+        const duplicate = Boolean(eventError?.message.includes("duplicate"));
+        if (eventError && !duplicate) {
+          await logIngest(supabaseAdmin, {
+            siteId: site.id,
+            accepted: false,
+            status: 500,
+            hostname: observedHost,
+            eventType: body.type,
+            path,
+            trackerVersion: version,
+            errorCategory: "server_error",
+            detail: eventError.message,
+          });
           return json({ error: "event rejected" }, 500);
         }
+
+        await logIngest(supabaseAdmin, {
+          siteId: site.id,
+          accepted: !duplicate,
+          status: duplicate ? 409 : 200,
+          hostname: observedHost,
+          eventType: body.type,
+          path,
+          trackerVersion: version,
+          errorCategory: duplicate ? "duplicate_event" : null,
+          detail: duplicate ? "Same event id already stored; ignored safely." : null,
+        });
 
         await supabaseAdmin.from("sites").update({ last_event_at: nowIso }).eq("id", site.id);
         if (BILLABLE.has(body.type)) {
@@ -254,6 +401,7 @@ export const Route = createFileRoute("/api/public/collect")({
         }
 
         return json({ ok: true });
+
       },
     },
   },
