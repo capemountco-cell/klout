@@ -23,15 +23,23 @@ export type RangeId = (typeof RANGES)[number]["id"];
 
 type ScopeState = {
   workspace: WorkspaceBundle;
+  /** The single active website. Analytics always resolve against this. */
+  siteId: string | null;
+  setSiteId: (id: string) => void;
   siteIds: string[];
   setSiteIds: (ids: string[]) => void;
   range: RangeId;
   setRange: (range: RangeId) => void;
+  /** 0 = current period, 1 = one period back, ... */
+  periodOffset: number;
+  shiftPeriod: (delta: number) => void;
+  periodLabel: string;
   model: AttributionModel;
   setModel: (model: AttributionModel) => void;
   from: string;
   to: string;
   currency: string;
+  activeSite: WorkspaceBundle["sites"][number] | null;
   activeSites: WorkspaceBundle["sites"];
 };
 
@@ -58,13 +66,16 @@ export function ScopeProvider({
   const allIds = useMemo(() => workspace.sites.map((s) => s.id), [workspace.sites]);
   const [siteIds, setSiteIdsState] = useState<string[]>(allIds.slice(0, 1));
   const [range, setRangeState] = useState<RangeId>("30d");
+  const [periodOffset, setPeriodOffset] = useState(0);
   const [model, setModelState] = useState<AttributionModel>("last_non_direct");
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     const stored = readStored();
+    // One site exists -> select it. Otherwise restore the last selection.
     const valid = (stored.siteIds ?? []).filter((id) => allIds.includes(id));
     if (valid.length) setSiteIdsState(valid);
+    else setSiteIdsState(allIds.slice(0, 1));
     if (stored.range) setRangeState(stored.range);
     if (stored.model) setModelState(stored.model);
     setHydrated(true);
@@ -73,10 +84,7 @@ export function ScopeProvider({
   const persist = useCallback(
     (next: Partial<{ siteIds: string[]; range: RangeId; model: AttributionModel }>) => {
       if (typeof window === "undefined") return;
-      window.localStorage.setItem(
-        KEY,
-        JSON.stringify({ siteIds, range, model, ...next }),
-      );
+      window.localStorage.setItem(KEY, JSON.stringify({ siteIds, range, model, ...next }));
     },
     [siteIds, range, model],
   );
@@ -90,9 +98,18 @@ export function ScopeProvider({
     [allIds, persist],
   );
 
+  const setSiteId = useCallback(
+    (id: string) => {
+      setSiteIdsState([id]);
+      persist({ siteIds: [id] });
+    },
+    [persist],
+  );
+
   const setRange = useCallback(
     (next: RangeId) => {
       setRangeState(next);
+      setPeriodOffset(0);
       persist({ range: next });
     },
     [persist],
@@ -106,26 +123,56 @@ export function ScopeProvider({
     [persist],
   );
 
+  const shiftPeriod = useCallback((delta: number) => {
+    setPeriodOffset((prev) => Math.max(0, prev + delta));
+  }, []);
+
   const days = RANGES.find((r) => r.id === range)?.days ?? 30;
   const value = useMemo<ScopeState>(() => {
-    const to = new Date();
-    const from = new Date(to.getTime() - days * 86_400_000);
-    const activeSites = workspace.sites.filter((s) => siteIds.includes(s.id));
+    const spanMs = days * 86_400_000;
+    const to = new Date(Date.now() - periodOffset * spanMs);
+    const from = new Date(to.getTime() - spanMs);
+    const effectiveIds = siteIds.length ? siteIds : allIds.slice(0, 1);
+    const activeSites = workspace.sites.filter((s) => effectiveIds.includes(s.id));
+    const rangeLabel = RANGES.find((r) => r.id === range)?.label ?? "30 days";
     return {
       workspace,
-      siteIds: siteIds.length ? siteIds : allIds.slice(0, 1),
+      siteId: effectiveIds[0] ?? null,
+      setSiteId,
+      siteIds: effectiveIds,
       setSiteIds,
       range,
       setRange,
+      periodOffset,
+      shiftPeriod,
+      periodLabel:
+        periodOffset === 0
+          ? `Last ${rangeLabel}`
+          : `${rangeLabel} ending ${to.toLocaleDateString()}`,
       model,
       setModel,
       from: from.toISOString(),
       to: to.toISOString(),
       currency: activeSites[0]?.currency ?? "USD",
+      activeSite: activeSites[0] ?? null,
       activeSites,
     };
     // `hydrated` intentionally participates so queries refetch after restore.
-  }, [workspace, siteIds, allIds, range, model, days, setSiteIds, setRange, setModel, hydrated]);
+  }, [
+    workspace,
+    siteIds,
+    allIds,
+    range,
+    model,
+    days,
+    periodOffset,
+    setSiteId,
+    setSiteIds,
+    setRange,
+    setModel,
+    shiftPeriod,
+    hydrated,
+  ]);
 
   return <ScopeContext.Provider value={value}>{children}</ScopeContext.Provider>;
 }
@@ -138,5 +185,5 @@ export function useScope(): ScopeState {
 
 /** Stable query key for any scoped data fetch. */
 export function scopeKey(scope: ScopeState) {
-  return [scope.siteIds.join(","), scope.range, scope.model] as const;
+  return [scope.siteIds.join(","), scope.range, scope.periodOffset, scope.model] as const;
 }

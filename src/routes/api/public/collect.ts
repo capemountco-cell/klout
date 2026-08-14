@@ -10,19 +10,24 @@ import {
   normalizeSource,
   rateLimit,
 } from "@/lib/ingest.server";
+import { countryFrom, parseUserAgent } from "@/lib/ua.server";
 
 const payloadSchema = z.object({
   key: z.string().min(6).max(120),
   vid: z.string().min(6).max(80),
   sid: z.string().min(6).max(80),
   eid: z.string().min(6).max(80),
-  type: z.enum(["pageview", "custom", "identify"]),
+  type: z.enum(["pageview", "custom", "identify", "engagement", "error", "vital", "share"]),
   name: z.string().max(120).optional().nullable(),
   path: z.string().max(512).optional().nullable(),
   href: z.string().max(1024).optional().nullable(),
+  title: z.string().max(200).optional().nullable(),
   referrer: z.string().max(1024).optional().nullable(),
   externalId: z.string().max(200).optional().nullable(),
   device: z.enum(["mobile", "tablet", "desktop"]).optional(),
+  viewport: z.string().max(40).optional().nullable(),
+  returning: z.boolean().optional(),
+  duration: z.number().int().min(0).max(86_400).optional(),
   props: z.record(z.string(), z.unknown()).optional(),
   utm: z
     .object({
@@ -35,6 +40,9 @@ const payloadSchema = z.object({
     .nullable()
     .optional(),
 });
+
+/** Event types that count towards billable usage. */
+const BILLABLE = new Set(["pageview", "custom", "identify", "share"]);
 
 export const Route = createFileRoute("/api/public/collect")({
   server: {
@@ -51,7 +59,7 @@ export const Route = createFileRoute("/api/public/collect")({
         if (!parsed.success) return json({ error: "invalid payload" }, 400);
         const body = parsed.data;
 
-        if (!rateLimit(`collect:${body.key}`, 600)) return json({ error: "rate limited" }, 429);
+        if (!rateLimit(`collect:${body.key}`, 1200)) return json({ error: "rate limited" }, 429);
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
@@ -77,11 +85,14 @@ export const Route = createFileRoute("/api/public/collect")({
         const nowIso = new Date().toISOString();
         const attribution = normalizeSource(body.utm ?? null, body.referrer ?? null, site.domain);
         const path = (body.path ?? "/").slice(0, 512);
+        const { browser, os } = parseUserAgent(request.headers.get("user-agent"));
+        const country = countryFrom(request.headers);
+        const viewport = body.viewport ?? null;
 
         // ---- visitor (first / last touch, direct never overwrites) ----
         const { data: existingVisitor } = await supabaseAdmin
           .from("visitors")
-          .select("id, last_source, first_source")
+          .select("id, last_source, first_source, country, browser, os")
           .eq("site_id", site.id)
           .eq("anon_id", body.vid)
           .maybeSingle();
@@ -110,6 +121,10 @@ export const Route = createFileRoute("/api/public/collect")({
               last_landing_path: path,
               last_touch_at: nowIso,
               device: body.device ?? null,
+              browser,
+              os,
+              viewport,
+              country,
             })
             .select("id")
             .single();
@@ -120,10 +135,9 @@ export const Route = createFileRoute("/api/public/collect")({
             !isDirectSource(attribution.source) || isDirectSource(existingVisitor?.last_source);
           await supabaseAdmin
             .from("visitors")
-            .update(
-              overwriteTouch
+            .update({
+              ...(overwriteTouch
                 ? {
-                    last_seen_at: nowIso,
                     last_source: attribution.source,
                     last_medium: attribution.medium,
                     last_campaign: attribution.campaign,
@@ -133,8 +147,13 @@ export const Route = createFileRoute("/api/public/collect")({
                     last_landing_path: path,
                     last_touch_at: nowIso,
                   }
-                : { last_seen_at: nowIso },
-            )
+                : {}),
+              last_seen_at: nowIso,
+              browser: existingVisitor?.browser ?? browser,
+              os: existingVisitor?.os ?? os,
+              viewport,
+              country: existingVisitor?.country ?? country,
+            })
             .eq("id", visitorId);
         }
         if (!visitorId) return json({ error: "visitor failed" }, 500);
@@ -142,14 +161,13 @@ export const Route = createFileRoute("/api/public/collect")({
         // ---- session ----
         const { data: existingSession } = await supabaseAdmin
           .from("sessions")
-          .select("id, view_count, started_at, last_activity_at")
+          .select("id, view_count, started_at, last_activity_at, engaged_seconds")
           .eq("site_id", site.id)
           .eq("session_key", body.sid)
           .maybeSingle();
 
         let sessionId = existingSession?.id ?? null;
         const stale =
-          existingSession &&
           !!existingSession &&
           Date.now() - new Date(existingSession.last_activity_at).getTime() > SESSION_WINDOW_MS;
 
@@ -164,6 +182,7 @@ export const Route = createFileRoute("/api/public/collect")({
                 started_at: nowIso,
                 last_activity_at: nowIso,
                 landing_path: path,
+                exit_path: path,
                 referrer: body.referrer ?? null,
                 source: attribution.source,
                 medium: attribution.medium,
@@ -171,6 +190,11 @@ export const Route = createFileRoute("/api/public/collect")({
                 term: attribution.term,
                 content: attribution.content,
                 device: body.device ?? null,
+                browser,
+                os,
+                viewport,
+                country,
+                is_returning: body.returning ?? Boolean(existingVisitor),
                 view_count: body.type === "pageview" ? 1 : 0,
               },
               { onConflict: "site_id,session_key" },
@@ -184,8 +208,12 @@ export const Route = createFileRoute("/api/public/collect")({
             .from("sessions")
             .update({
               last_activity_at: nowIso,
+              exit_path: path,
               view_count: existingSession!.view_count + (body.type === "pageview" ? 1 : 0),
               duration_seconds: Math.max(0, Math.round((Date.now() - started) / 1000)),
+              engaged_seconds:
+                (existingSession!.engaged_seconds ?? 0) +
+                (body.type === "engagement" ? (body.duration ?? 0) : 0),
             })
             .eq("id", sessionId);
         }
@@ -208,6 +236,8 @@ export const Route = createFileRoute("/api/public/collect")({
           type: body.type,
           name: body.name ?? null,
           path,
+          title: body.title ?? null,
+          duration_seconds: body.duration ?? null,
           referrer: body.referrer ?? null,
           props: (body.props ?? {}) as never,
           idempotency_key: body.eid,
@@ -218,8 +248,10 @@ export const Route = createFileRoute("/api/public/collect")({
         }
 
         await supabaseAdmin.from("sites").update({ last_event_at: nowIso }).eq("id", site.id);
-        const { bumpUsage } = await import("@/lib/ingest.server");
-        await bumpUsage(supabaseAdmin, site.workspace_id, 1, 0);
+        if (BILLABLE.has(body.type)) {
+          const { bumpUsage } = await import("@/lib/ingest.server");
+          await bumpUsage(supabaseAdmin, site.workspace_id, 1, 0);
+        }
 
         return json({ ok: true });
       },

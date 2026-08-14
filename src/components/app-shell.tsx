@@ -3,13 +3,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   BarChart3,
-  Check,
-  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Lightbulb,
   Route as RouteIcon,
   Settings,
   LayoutGrid,
-  Filter,
   LogOut,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -24,16 +23,16 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { AttributionChip } from "@/components/attribution";
+import { SiteSelector } from "@/components/site-selector";
 import { brand } from "@/lib/brand";
 import { RANGES, useScope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 
+/** Exactly three product areas. Funnels live in Insights, Live lives in Stats. */
 const NAV = [
   { to: "/dashboard", label: "Revenue", icon: BarChart3 },
   { to: "/insights", label: "Insights", icon: Lightbulb },
-  { to: "/funnels", label: "Funnels", icon: Filter },
-  { to: "/live", label: "Live", icon: Activity },
-  { to: "/sites", label: "Sites", icon: LayoutGrid },
+  { to: "/stats", label: "Stats", icon: Activity },
 ] as const;
 
 export function AppShell({
@@ -41,11 +40,15 @@ export function AppShell({
   subtitle,
   children,
   showScope = true,
+  showAttribution = false,
+  showPeriodNav = false,
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
   showScope?: boolean;
+  showAttribution?: boolean;
+  showPeriodNav?: boolean;
 }) {
   const scope = useScope();
   const navigate = useNavigate();
@@ -58,13 +61,8 @@ export function AppShell({
     navigate({ to: "/auth" });
   }
 
-  const activeName =
-    scope.activeSites.length === 1
-      ? (scope.activeSites[0]?.name ?? "Select a site")
-      : `${scope.activeSites.length} sites`;
-
   return (
-    <div className="min-h-dvh bg-background pb-[calc(4.75rem+env(safe-area-inset-bottom))]">
+    <div className="min-h-dvh overflow-x-hidden bg-background pb-[calc(4.75rem+env(safe-area-inset-bottom))]">
       <header className="sticky top-0 z-30 border-b border-hairline bg-background/85 backdrop-blur-xl">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3">
           <div className="min-w-0">
@@ -81,7 +79,7 @@ export function AppShell({
           </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="icon" className="size-9 shrink-0 rounded-full">
+              <Button variant="outline" size="icon" className="size-11 shrink-0 rounded-full">
                 <span className="text-sm font-semibold">{brand.mark}</span>
               </Button>
             </DropdownMenuTrigger>
@@ -90,6 +88,9 @@ export function AppShell({
                 {scope.workspace.realWorkspaceName ?? scope.workspace.workspaceName}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => navigate({ to: "/sites" })}>
+                <LayoutGrid className="size-4" /> Manage sites
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => navigate({ to: "/journeys" })}>
                 <RouteIcon className="size-4" /> Journeys
               </DropdownMenuItem>
@@ -108,42 +109,7 @@ export function AppShell({
 
         {showScope ? (
           <div className="mx-auto flex max-w-3xl items-center gap-2 overflow-x-auto px-4 pb-3 no-scrollbar">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-surface px-3 py-1.5 text-xs font-medium">
-                  {activeName}
-                  <ChevronDown className="size-3.5 text-muted-foreground" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-64">
-                <DropdownMenuLabel>Sites</DropdownMenuLabel>
-                {scope.workspace.sites.map((site) => {
-                  const selected = scope.siteIds.includes(site.id);
-                  return (
-                    <DropdownMenuItem
-                      key={site.id}
-                      onSelect={(e) => {
-                        e.preventDefault();
-                        scope.setSiteIds(
-                          selected
-                            ? scope.siteIds.filter((id) => id !== site.id)
-                            : [...scope.siteIds, site.id],
-                        );
-                      }}
-                    >
-                      <span className="flex-1 truncate">{site.name}</span>
-                      {selected ? <Check className="size-4" /> : null}
-                    </DropdownMenuItem>
-                  );
-                })}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onSelect={() => scope.setSiteIds(scope.workspace.sites.map((s) => s.id))}
-                >
-                  Select all sites
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <SiteSelector />
 
             <div className="flex shrink-0 items-center rounded-full border border-hairline bg-surface p-0.5">
               {RANGES.map((r) => (
@@ -151,7 +117,7 @@ export function AppShell({
                   key={r.id}
                   onClick={() => scope.setRange(r.id)}
                   className={cn(
-                    "rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
+                    "min-h-9 rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
                     scope.range === r.id
                       ? "bg-primary text-primary-foreground"
                       : "text-muted-foreground",
@@ -162,7 +128,27 @@ export function AppShell({
               ))}
             </div>
 
-            <AttributionChip />
+            {showPeriodNav ? (
+              <div className="flex shrink-0 items-center rounded-full border border-hairline bg-surface">
+                <button
+                  onClick={() => scope.shiftPeriod(1)}
+                  className="flex size-9 items-center justify-center"
+                  aria-label="Previous period"
+                >
+                  <ChevronLeft className="size-4" />
+                </button>
+                <button
+                  onClick={() => scope.shiftPeriod(-1)}
+                  disabled={scope.periodOffset === 0}
+                  className="flex size-9 items-center justify-center disabled:opacity-30"
+                  aria-label="Next period"
+                >
+                  <ChevronRight className="size-4" />
+                </button>
+              </div>
+            ) : null}
+
+            {showAttribution ? <AttributionChip /> : null}
           </div>
         ) : null}
       </header>
@@ -170,7 +156,7 @@ export function AppShell({
       <main className="mx-auto w-full max-w-3xl px-4 py-4">{children}</main>
 
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-hairline bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl">
-        <div className="mx-auto flex max-w-3xl items-stretch justify-between px-2">
+        <div className="mx-auto flex max-w-3xl items-stretch px-2">
           {NAV.map((item) => {
             const active = pathname.startsWith(item.to);
             const Icon = item.icon;
@@ -179,7 +165,7 @@ export function AppShell({
                 key={item.to}
                 to={item.to}
                 className={cn(
-                  "flex flex-1 flex-col items-center gap-1 py-2.5 text-[10px] font-medium transition-colors",
+                  "flex min-h-11 flex-1 flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-medium transition-colors",
                   active ? "text-foreground" : "text-muted-foreground",
                 )}
               >
