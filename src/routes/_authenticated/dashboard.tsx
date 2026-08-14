@@ -8,6 +8,7 @@ import { AppShell } from "@/components/app-shell";
 import { AttributionNote } from "@/components/attribution";
 import { ExplainButton } from "@/components/attribution-trace";
 import { BreakdownList, Card, Loading, MetricTile, SectionTitle } from "@/components/data-bits";
+import { ShareButton } from "@/components/share-sheet";
 import { pageTitle } from "@/lib/brand";
 import { getDashboard } from "@/lib/analytics.functions";
 import {
@@ -75,7 +76,8 @@ function DashboardPage() {
             hint={`${formatCount(data.summary.purchases)} orders`}
             emphasis
           />
-          <div className="mt-1 flex justify-end">
+          <div className="mt-1 flex justify-end gap-2">
+            <ShareButton />
             <ExplainButton
               target={{ kind: "total" }}
               label="Explain how total revenue is attributed"

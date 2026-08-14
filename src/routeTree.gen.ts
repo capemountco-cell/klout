@@ -21,8 +21,10 @@ import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authentic
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
 import { Route as AuthenticatedSitesRouteImport } from './routes/_authenticated/sites'
 import { Route as AuthenticatedStatsRouteImport } from './routes/_authenticated/stats'
+import { Route as ShareTokenRouteImport } from './routes/share.$token'
 import { Route as ApiPublicCollectRouteImport } from './routes/api/public/collect'
 import { Route as ApiPublicRevenueRouteImport } from './routes/api/public/revenue'
+import { Route as ApiPublicShareRouteImport } from './routes/api/public/share'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -83,6 +85,11 @@ const AuthenticatedStatsRoute = AuthenticatedStatsRouteImport.update({
   path: '/stats',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ShareTokenRoute = ShareTokenRouteImport.update({
+  id: '/share/$token',
+  path: '/share/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicCollectRoute = ApiPublicCollectRouteImport.update({
   id: '/api/public/collect',
   path: '/api/public/collect',
@@ -91,6 +98,11 @@ const ApiPublicCollectRoute = ApiPublicCollectRouteImport.update({
 const ApiPublicRevenueRoute = ApiPublicRevenueRouteImport.update({
   id: '/api/public/revenue',
   path: '/api/public/revenue',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicShareRoute = ApiPublicShareRouteImport.update({
+  id: '/api/public/share',
+  path: '/api/public/share',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -106,8 +118,10 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AuthenticatedSettingsRoute
   '/sites': typeof AuthenticatedSitesRoute
   '/stats': typeof AuthenticatedStatsRoute
+  '/share/$token': typeof ShareTokenRoute
   '/api/public/collect': typeof ApiPublicCollectRoute
   '/api/public/revenue': typeof ApiPublicRevenueRoute
+  '/api/public/share': typeof ApiPublicShareRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -121,8 +135,10 @@ export interface FileRoutesByTo {
   '/settings': typeof AuthenticatedSettingsRoute
   '/sites': typeof AuthenticatedSitesRoute
   '/stats': typeof AuthenticatedStatsRoute
+  '/share/$token': typeof ShareTokenRoute
   '/api/public/collect': typeof ApiPublicCollectRoute
   '/api/public/revenue': typeof ApiPublicRevenueRoute
+  '/api/public/share': typeof ApiPublicShareRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -138,8 +154,10 @@ export interface FileRoutesById {
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
   '/_authenticated/sites': typeof AuthenticatedSitesRoute
   '/_authenticated/stats': typeof AuthenticatedStatsRoute
+  '/share/$token': typeof ShareTokenRoute
   '/api/public/collect': typeof ApiPublicCollectRoute
   '/api/public/revenue': typeof ApiPublicRevenueRoute
+  '/api/public/share': typeof ApiPublicShareRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -155,8 +173,10 @@ export interface FileRouteTypes {
     | '/settings'
     | '/sites'
     | '/stats'
+    | '/share/$token'
     | '/api/public/collect'
     | '/api/public/revenue'
+    | '/api/public/share'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -170,8 +190,10 @@ export interface FileRouteTypes {
     | '/settings'
     | '/sites'
     | '/stats'
+    | '/share/$token'
     | '/api/public/collect'
     | '/api/public/revenue'
+    | '/api/public/share'
   id:
     | '__root__'
     | '/'
@@ -186,16 +208,20 @@ export interface FileRouteTypes {
     | '/_authenticated/settings'
     | '/_authenticated/sites'
     | '/_authenticated/stats'
+    | '/share/$token'
     | '/api/public/collect'
     | '/api/public/revenue'
+    | '/api/public/share'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  ShareTokenRoute: typeof ShareTokenRoute
   ApiPublicCollectRoute: typeof ApiPublicCollectRoute
   ApiPublicRevenueRoute: typeof ApiPublicRevenueRoute
+  ApiPublicShareRoute: typeof ApiPublicShareRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -284,6 +310,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedStatsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/share/$token': {
+      id: '/share/$token'
+      path: '/share/$token'
+      fullPath: '/share/$token'
+      preLoaderRoute: typeof ShareTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/collect': {
       id: '/api/public/collect'
       path: '/api/public/collect'
@@ -296,6 +329,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/revenue'
       fullPath: '/api/public/revenue'
       preLoaderRoute: typeof ApiPublicRevenueRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/share': {
+      id: '/api/public/share'
+      path: '/api/public/share'
+      fullPath: '/api/public/share'
+      preLoaderRoute: typeof ApiPublicShareRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -332,8 +372,10 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  ShareTokenRoute: ShareTokenRoute,
   ApiPublicCollectRoute: ApiPublicCollectRoute,
   ApiPublicRevenueRoute: ApiPublicRevenueRoute,
+  ApiPublicShareRoute: ApiPublicShareRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

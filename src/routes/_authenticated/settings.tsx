@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { AccessCard } from "@/components/access-card";
 import { AppShell } from "@/components/app-shell";
+import { SharedLinks } from "@/components/share-sheet";
 import { Card, SectionTitle } from "@/components/data-bits";
 import { TrackerHealthCard } from "@/components/tracker-health";
 import { Button } from "@/components/ui/button";
@@ -108,6 +109,8 @@ function SettingsPage() {
       ) : null}
 
       <AccessCard />
+
+      <SharedLinks />
 
       <SectionTitle>Add a site</SectionTitle>
       <Card className="space-y-3">
