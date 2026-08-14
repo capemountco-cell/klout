@@ -161,7 +161,66 @@ export const ATTRIBUTION_EXPLAINERS: Record<AttributionModel, string> = {
 
 // ---------------------------------------------------------------- funnels
 
+export const STEP_OPERATORS = ["equals", "contains", "starts_with", "regex"] as const;
+export type StepOperator = (typeof STEP_OPERATORS)[number];
+
+export const STEP_OPERATOR_LABELS: Record<StepOperator, string> = {
+  equals: "is exactly",
+  contains: "contains",
+  starts_with: "starts with",
+  regex: "matches regex",
+};
+
+export type StepKind = "path" | "event";
+
+/** Shared matcher so the editor preview and the funnel engine can never drift. */
+export function matchesValue(operator: StepOperator, value: string, candidate: string): boolean {
+  if (!candidate) return false;
+  switch (operator) {
+    case "equals":
+      return candidate === value;
+    case "contains":
+      return candidate.includes(value);
+    case "starts_with":
+      return candidate.startsWith(value);
+    case "regex":
+      try {
+        return new RegExp(value).test(candidate);
+      } catch {
+        return false;
+      }
+  }
+}
+
+export function makeStepMatcher(
+  kind: StepKind,
+  operator: StepOperator,
+  value: string,
+): (path: string, event: string | null) => boolean {
+  return (path, event) =>
+    kind === "event"
+      ? matchesValue(operator, value, event ?? "")
+      : matchesValue(operator, value, path);
+}
+
+/** Returns null when valid, otherwise a human-readable problem. */
+export function validateStep(
+  operator: StepOperator,
+  value: string,
+): string | null {
+  if (!value.trim()) return "Add a value to match.";
+  if (operator === "regex") {
+    try {
+      new RegExp(value);
+    } catch (error) {
+      return `Invalid regular expression: ${(error as Error).message}`;
+    }
+  }
+  return null;
+}
+
 export type FunnelStepInput = { position: number; label: string; matcher: (path: string, event: string | null) => boolean };
+
 
 export type FunnelStepResult = {
   position: number;
