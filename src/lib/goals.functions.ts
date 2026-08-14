@@ -54,6 +54,26 @@ export const deleteGoal = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+const stepSchema = z.object({
+  kind: z.enum(["path", "event"]).default("path"),
+  operator: z.enum(["equals", "contains", "starts_with", "regex"]).default("equals"),
+  value: z.string().trim().min(1).max(400),
+  label: z.string().trim().max(80).optional(),
+});
+
+/** Reject an unsafe regex before it can ever reach the funnel engine. */
+function assertValidSteps(steps: z.infer<typeof stepSchema>[]) {
+  steps.forEach((s, i) => {
+    if (s.operator !== "regex") return;
+    if (s.value.length > 200) throw new Error(`Step ${i + 1}: regex is too long.`);
+    try {
+      new RegExp(s.value);
+    } catch (error) {
+      throw new Error(`Step ${i + 1}: invalid regular expression — ${(error as Error).message}`);
+    }
+  });
+}
+
 export const createFunnel = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
@@ -61,20 +81,12 @@ export const createFunnel = createServerFn({ method: "POST" })
       .object({
         siteId: z.string().uuid(),
         name: z.string().trim().min(1).max(80),
-        steps: z
-          .array(
-            z.object({
-              kind: z.enum(["path", "event"]).default("path"),
-              value: z.string().trim().min(1).max(400),
-              label: z.string().trim().max(80).optional(),
-            }),
-          )
-          .min(2)
-          .max(10),
+        steps: z.array(stepSchema).min(2).max(10),
       })
       .parse(input),
   )
   .handler(async ({ data, context }) => {
+    assertValidSteps(data.steps);
     const { data: funnel, error } = await context.supabase
       .from("funnels")
       .insert({ site_id: data.siteId, name: data.name })
@@ -87,6 +99,7 @@ export const createFunnel = createServerFn({ method: "POST" })
         funnel_id: funnel.id,
         position: i + 1,
         kind: s.kind,
+        operator: s.operator,
         value: s.value,
         label: s.label && s.label.length > 0 ? s.label : s.value,
       })),
@@ -94,6 +107,86 @@ export const createFunnel = createServerFn({ method: "POST" })
     if (stepError) throw new Error(stepError.message);
     return { id: funnel.id };
   });
+
+/** Rename a funnel and replace its ordered steps in one save. */
+export const updateFunnel = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        name: z.string().trim().min(1).max(80),
+        steps: z.array(stepSchema).min(2).max(10),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    assertValidSteps(data.steps);
+    const { error: nameError } = await context.supabase
+      .from("funnels")
+      .update({ name: data.name })
+      .eq("id", data.id);
+    if (nameError) throw new Error(nameError.message);
+
+    await context.supabase.from("funnel_steps").delete().eq("funnel_id", data.id);
+    const { error: stepError } = await context.supabase.from("funnel_steps").insert(
+      data.steps.map((s, i) => ({
+        funnel_id: data.id,
+        position: i + 1,
+        kind: s.kind,
+        operator: s.operator,
+        value: s.value,
+        label: s.label && s.label.length > 0 ? s.label : s.value,
+      })),
+    );
+    if (stepError) throw new Error(stepError.message);
+    return { id: data.id };
+  });
+
+/** Live match counts for a draft step, so the editor never saves a dead step. */
+export const previewSteps = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z
+      .object({
+        siteId: z.string().uuid(),
+        days: z.number().int().min(1).max(90).default(30),
+        steps: z.array(stepSchema).min(1).max(10),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    assertValidSteps(data.steps);
+    const { makeStepMatcher } = await import("./metrics");
+    const since = new Date(Date.now() - data.days * 86_400_000).toISOString();
+    const { data: events } = await context.supabase
+      .from("events")
+      .select("visitor_id, path, name")
+      .eq("site_id", data.siteId)
+      .gte("occurred_at", since)
+      .limit(20000);
+
+    const rows = events ?? [];
+    return data.steps.map((s) => {
+      const match = makeStepMatcher(s.kind, s.operator, s.value);
+      const visitors = new Set<string>();
+      let hits = 0;
+      const samples = new Set<string>();
+      for (const e of rows) {
+        if (!match(e.path ?? "", e.name)) continue;
+        hits += 1;
+        if (e.visitor_id) visitors.add(e.visitor_id);
+        if (samples.size < 3) samples.add(s.kind === "event" ? (e.name ?? "") : (e.path ?? "/"));
+      }
+      return {
+        value: s.value,
+        hits,
+        visitors: visitors.size,
+        samples: Array.from(samples),
+      };
+    });
+  });
+
 
 export const deleteFunnel = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
