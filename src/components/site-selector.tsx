@@ -80,21 +80,6 @@ export function SiteSheet({
     });
   }, [scope.workspace.sites, query, activeTags]);
 
-  const addSite = useMutation({
-    mutationFn: () => create({ data: { name, domain, currency: "USD", timezone: "UTC" } }),
-    onSuccess: async (result) => {
-      setName("");
-      setDomain("");
-      setAddOpen(false);
-      onOpenChange(false);
-      await queryClient.invalidateQueries({ queryKey: ["workspace"] });
-      if (result.siteId) scope.setSiteId(result.siteId);
-      toast.success("Website added");
-      navigate({ to: "/stats" });
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
-
   const addTag = useMutation({
     mutationFn: () =>
       tagUpsert({

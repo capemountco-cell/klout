@@ -118,7 +118,6 @@ export function PortfolioView({
   const [name, setName] = useState("");
   const [domain, setDomain] = useState("");
   const [tagName, setTagName] = useState("");
-  const [created, setCreated] = useState<{ publicKey: string; secret: string } | null>(null);
   const [viewName, setViewName] = useState("");
   const [viewSheet, setViewSheet] = useState(false);
   const [activeViewId, setActiveViewId] = useState<string | null>(null);
@@ -355,18 +354,6 @@ export function PortfolioView({
 
   const settingsSite = scope.workspace.sites.find((s) => s.id === settingsFor) ?? null;
   const selectedSites = scope.workspace.sites.filter((s) => selected.includes(s.id));
-
-  const addSite = useMutation({
-    mutationFn: () => create({ data: { name, domain, currency: "USD", timezone: "UTC" } }),
-    onSuccess: (result) => {
-      setCreated({ publicKey: result.publicKey, secret: result.secret });
-      setName("");
-      setDomain("");
-      void queryClient.invalidateQueries({ queryKey: ["workspace"] });
-      toast.success("Website added");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
 
   const toggleSiteTag = useMutation({
     mutationFn: (input: { site: (typeof scope.workspace.sites)[number]; tagId: string }) =>
