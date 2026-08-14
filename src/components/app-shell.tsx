@@ -1,4 +1,4 @@
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { Activity, BarChart3, ChevronLeft, ChevronRight, Lightbulb } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -32,7 +32,6 @@ export function AppShell({
   showPeriodNav?: boolean;
 }) {
   const scope = useScope();
-  const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   return (
