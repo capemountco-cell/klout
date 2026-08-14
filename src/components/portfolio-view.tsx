@@ -90,7 +90,10 @@ function toStats(siteId: string, row: PortfolioSite | undefined): SiteStats {
   };
 }
 
-export function PortfolioView({ onOpenSite }: { onOpenSite?: (siteId: string) => void } = {}) {
+export function PortfolioView({
+  onOpenSite,
+  openAdd = false,
+}: { onOpenSite?: (siteId: string) => void; openAdd?: boolean } = {}) {
   const scope = useScope();
   const queryClient = useQueryClient();
   const fetchPortfolio = useServerFn(getPortfolio);
@@ -106,7 +109,7 @@ export function PortfolioView({ onOpenSite }: { onOpenSite?: (siteId: string) =>
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [comparing, setComparing] = useState(false);
-  const [addOpen, setAddOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(openAdd);
   const [tagSheet, setTagSheet] = useState(false);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [name, setName] = useState("");
