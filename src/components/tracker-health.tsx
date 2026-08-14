@@ -41,8 +41,8 @@ const STATUS_META: Record<
   needs_attention: {
     label: "Needs attention",
     icon: CircleAlert,
-    className: "border-warning text-warning",
-    dot: "bg-warning",
+    className: "border-surge text-surge",
+    dot: "bg-surge",
   },
   not_installed: {
     label: "Not installed",
