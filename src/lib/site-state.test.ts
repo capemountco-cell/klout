@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
 
+import { emptyTotals, type Totals } from "./portfolio-metrics";
 import { classifySite, rankPortfolio, trackerHealth, type SiteStats } from "./site-state";
 
 const NOW = Date.parse("2026-01-15T12:00:00Z");
 
+function totals(partial: Partial<Totals> = {}): Totals {
+  return { ...emptyTotals(), visitors: 100, sessions: 120, pageviews: 400, ...partial };
+}
+
 function stats(partial: Partial<SiteStats> = {}): SiteStats {
   return {
     siteId: "a",
-    visitors30: 100,
-    pageviews30: 400,
-    revenueMinor30: 0,
+    current: totals(),
+    previous: totals({ visitors: 80 }),
     liveVisitors: 0,
     expectedLive: 1,
     events30: 500,
@@ -37,14 +41,21 @@ describe("classifySite", () => {
   const base = { hasKey: true, metric: "visitors" as const, siteName: "Shop", now: NOW };
 
   it("marks a healthy site with no visitors inactive", () => {
-    const s = classifySite({ ...base, stats: stats({ visitors30: 0 }), ranking: undefined });
+    const s = classifySite({
+      ...base,
+      stats: stats({ current: totals({ visitors: 0 }) }),
+      ranking: undefined,
+    });
     expect(s.state).toBe("inactive");
   });
 
   it("never marks a disconnected tracker inactive", () => {
     const s = classifySite({
       ...base,
-      stats: stats({ visitors30: 0, lastEventAt: new Date(NOW - 40 * 86_400_000).toISOString() }),
+      stats: stats({
+        current: totals({ visitors: 0 }),
+        lastEventAt: new Date(NOW - 40 * 86_400_000).toISOString(),
+      }),
       ranking: undefined,
     });
     expect(s.state).toBe("tracker_issue");
@@ -52,18 +63,10 @@ describe("classifySite", () => {
 
   it("requires both the multiplier and the minimum live count to surge", () => {
     expect(
-      classifySite({
-        ...base,
-        stats: stats({ liveVisitors: 4, expectedLive: 1 }),
-        ranking: undefined,
-      }).state,
+      classifySite({ ...base, stats: stats({ liveVisitors: 4 }), ranking: undefined }).state,
     ).toBe("normal");
     expect(
-      classifySite({
-        ...base,
-        stats: stats({ liveVisitors: 6, expectedLive: 1 }),
-        ranking: undefined,
-      }).state,
+      classifySite({ ...base, stats: stats({ liveVisitors: 6 }), ranking: undefined }).state,
     ).toBe("surging");
     expect(
       classifySite({
@@ -88,7 +91,7 @@ describe("classifySite", () => {
 describe("rankPortfolio", () => {
   it("ranks the whole group and flags the top decile", () => {
     const sites = Array.from({ length: 20 }, (_, i) =>
-      stats({ siteId: `s${i}`, visitors30: 100 - i }),
+      stats({ siteId: `s${i}`, current: totals({ visitors: 100 - i }) }),
     );
     const ranked = rankPortfolio(sites, "visitors");
     expect(ranked.get("s0")?.rank).toBe(1);
@@ -99,7 +102,24 @@ describe("rankPortfolio", () => {
   });
 
   it("does not flag a zero-value site as a top performer", () => {
-    const ranked = rankPortfolio([stats({ siteId: "a", visitors30: 0 }), stats({ siteId: "b", visitors30: 0 })], "visitors");
+    const ranked = rankPortfolio(
+      [
+        stats({ siteId: "a", current: totals({ visitors: 0 }) }),
+        stats({ siteId: "b", current: totals({ visitors: 0 }) }),
+      ],
+      "visitors",
+    );
     expect(ranked.get("a")?.topDecile).toBe(false);
+  });
+
+  it("ranks bounce rate lowest-first", () => {
+    const ranked = rankPortfolio(
+      [
+        stats({ siteId: "high", current: totals({ sessions: 100, bounced: 80 }) }),
+        stats({ siteId: "low", current: totals({ sessions: 100, bounced: 10 }) }),
+      ],
+      "bounce",
+    );
+    expect(ranked.get("low")?.rank).toBe(1);
   });
 });

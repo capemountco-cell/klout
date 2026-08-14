@@ -4,23 +4,30 @@ import { useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { Card } from "@/components/data-bits";
 import { LiveView } from "@/components/live-view";
+import { PortfolioView } from "@/components/portfolio-view";
 import { StatsOverview } from "@/components/stats-overview";
+import { pageTitle } from "@/lib/brand";
 import { useScope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 
+type StatsSearch = { scope?: "portfolio" | "site" | undefined };
+
 export const Route = createFileRoute("/_authenticated/stats")({
+  validateSearch: (search: Record<string, unknown>): StatsSearch => ({
+    scope: search["scope"] === "portfolio" ? "portfolio" : undefined,
+  }),
   head: () => ({
     meta: [
-      { title: "Website stats — visitors, pages and live traffic" },
+      { title: pageTitle("Stats — portfolio, visitors and live traffic") },
       {
         name: "description",
         content:
-          "Visitors, visits, pageviews, bounce rate, entry and exit pages, referrers, devices and realtime activity for your website.",
+          "Rank and compare every website in your portfolio, then drill into visitors, pages, referrers and realtime activity for a single site.",
       },
-      { property: "og:title", content: "Website stats — visitors, pages and live traffic" },
+      { property: "og:title", content: pageTitle("Stats — portfolio and website analytics") },
       {
         property: "og:description",
-        content: "Historical and realtime web analytics for your sites.",
+        content: "Portfolio ranking, comparison charts and per-site analytics.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -29,35 +36,58 @@ export const Route = createFileRoute("/_authenticated/stats")({
   component: StatsPage,
 });
 
+type Tab = "portfolio" | "overview" | "live";
+
 function StatsPage() {
   const scope = useScope();
-  const [tab, setTab] = useState<"overview" | "live">("overview");
+  const search = Route.useSearch();
+  const [tab, setTab] = useState<Tab>(search.scope === "portfolio" ? "portfolio" : "overview");
+
+  const isPortfolio = tab === "portfolio";
 
   return (
     <AppShell
       title="Stats"
-      subtitle={scope.activeSite?.name ?? "Select a website"}
+      subtitle={
+        isPortfolio
+          ? `${scope.workspace.sites.length} website${scope.workspace.sites.length === 1 ? "" : "s"}`
+          : (scope.activeSite?.name ?? "Select a website")
+      }
+      showScope={!isPortfolio}
       showPeriodNav={tab === "overview"}
     >
-      <div className="mb-3 flex items-center rounded-full border border-hairline bg-surface p-0.5">
-        {(["overview", "live"] as const).map((id) => (
+      <div
+        className="mb-3 flex items-center rounded-full border border-hairline bg-surface p-0.5"
+        role="group"
+        aria-label="Stats scope"
+      >
+        {(
+          [
+            { id: "portfolio", label: "Portfolio" },
+            { id: "overview", label: "Overview" },
+            { id: "live", label: "Live" },
+          ] as const
+        ).map((t) => (
           <button
-            key={id}
-            onClick={() => setTab(id)}
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            aria-pressed={tab === t.id}
             className={cn(
-              "min-h-11 flex-1 rounded-full text-xs font-medium capitalize transition-colors",
-              tab === id ? "bg-primary text-primary-foreground" : "text-muted-foreground",
+              "min-h-11 flex-1 rounded-full text-xs font-medium transition-colors",
+              tab === t.id ? "bg-primary text-primary-foreground" : "text-muted-foreground",
             )}
           >
-            {id}
+            {t.label}
           </button>
         ))}
       </div>
 
-      {!scope.siteId ? (
+      {isPortfolio ? (
+        <PortfolioView onOpenSite={() => setTab("overview")} />
+      ) : !scope.siteId ? (
         <Card>
           <p className="text-sm text-muted-foreground">
-            Choose a website from the selector above to see its analytics.
+            Choose a website from the selector above, or open one from Portfolio.
           </p>
         </Card>
       ) : tab === "overview" ? (
