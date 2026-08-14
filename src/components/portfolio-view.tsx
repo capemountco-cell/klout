@@ -110,6 +110,9 @@ export function PortfolioView({
   const [selected, setSelected] = useState<string[]>([]);
   const [comparing, setComparing] = useState(false);
   const [addOpen, setAddOpen] = useState(openAdd);
+  useEffect(() => {
+    if (openAdd) setAddOpen(true);
+  }, [openAdd]);
   const [tagSheet, setTagSheet] = useState(false);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [name, setName] = useState("");

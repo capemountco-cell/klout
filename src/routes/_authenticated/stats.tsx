@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { AppShell } from "@/components/app-shell";
 import { Card } from "@/components/data-bits";
@@ -45,6 +45,12 @@ function StatsPage() {
   const [tab, setTab] = useState<Tab>(
     search.scope === "portfolio" || search.add ? "portfolio" : "overview",
   );
+
+  // Deep links from the workspace menu land on Portfolio even when the route
+  // is already mounted.
+  useEffect(() => {
+    if (search.scope === "portfolio" || search.add) setTab("portfolio");
+  }, [search.scope, search.add]);
 
   const isPortfolio = tab === "portfolio";
 
