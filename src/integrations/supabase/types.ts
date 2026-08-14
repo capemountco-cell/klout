@@ -62,6 +62,7 @@ export type Database = {
       events: {
         Row: {
           created_at: string
+          duration_seconds: number | null
           id: string
           idempotency_key: string | null
           name: string | null
@@ -71,11 +72,13 @@ export type Database = {
           referrer: string | null
           session_id: string | null
           site_id: string
+          title: string | null
           type: string
           visitor_id: string | null
         }
         Insert: {
           created_at?: string
+          duration_seconds?: number | null
           id?: string
           idempotency_key?: string | null
           name?: string | null
@@ -85,11 +88,13 @@ export type Database = {
           referrer?: string | null
           session_id?: string | null
           site_id: string
+          title?: string | null
           type: string
           visitor_id?: string | null
         }
         Update: {
           created_at?: string
+          duration_seconds?: number | null
           id?: string
           idempotency_key?: string | null
           name?: string | null
@@ -99,6 +104,7 @@ export type Database = {
           referrer?: string | null
           session_id?: string | null
           site_id?: string
+          title?: string | null
           type?: string
           visitor_id?: string | null
         }
@@ -425,15 +431,20 @@ export type Database = {
       }
       sessions: {
         Row: {
+          browser: string | null
           campaign: string | null
           content: string | null
           country: string | null
           device: string | null
           duration_seconds: number
+          engaged_seconds: number
+          exit_path: string | null
           id: string
+          is_returning: boolean
           landing_path: string | null
           last_activity_at: string
           medium: string | null
+          os: string | null
           referrer: string | null
           session_key: string
           site_id: string
@@ -441,18 +452,24 @@ export type Database = {
           started_at: string
           term: string | null
           view_count: number
+          viewport: string | null
           visitor_id: string
         }
         Insert: {
+          browser?: string | null
           campaign?: string | null
           content?: string | null
           country?: string | null
           device?: string | null
           duration_seconds?: number
+          engaged_seconds?: number
+          exit_path?: string | null
           id?: string
+          is_returning?: boolean
           landing_path?: string | null
           last_activity_at?: string
           medium?: string | null
+          os?: string | null
           referrer?: string | null
           session_key: string
           site_id: string
@@ -460,18 +477,24 @@ export type Database = {
           started_at?: string
           term?: string | null
           view_count?: number
+          viewport?: string | null
           visitor_id: string
         }
         Update: {
+          browser?: string | null
           campaign?: string | null
           content?: string | null
           country?: string | null
           device?: string | null
           duration_seconds?: number
+          engaged_seconds?: number
+          exit_path?: string | null
           id?: string
+          is_returning?: boolean
           landing_path?: string | null
           last_activity_at?: string
           medium?: string | null
+          os?: string | null
           referrer?: string | null
           session_key?: string
           site_id?: string
@@ -479,6 +502,7 @@ export type Database = {
           started_at?: string
           term?: string | null
           view_count?: number
+          viewport?: string | null
           visitor_id?: string
         }
         Relationships: [
@@ -680,6 +704,7 @@ export type Database = {
       visitors: {
         Row: {
           anon_id: string
+          browser: string | null
           country: string | null
           device: string | null
           first_campaign: string | null
@@ -701,10 +726,14 @@ export type Database = {
           last_source: string | null
           last_term: string | null
           last_touch_at: string | null
+          os: string | null
+          session_count: number
           site_id: string
+          viewport: string | null
         }
         Insert: {
           anon_id: string
+          browser?: string | null
           country?: string | null
           device?: string | null
           first_campaign?: string | null
@@ -726,10 +755,14 @@ export type Database = {
           last_source?: string | null
           last_term?: string | null
           last_touch_at?: string | null
+          os?: string | null
+          session_count?: number
           site_id: string
+          viewport?: string | null
         }
         Update: {
           anon_id?: string
+          browser?: string | null
           country?: string | null
           device?: string | null
           first_campaign?: string | null
@@ -751,7 +784,10 @@ export type Database = {
           last_source?: string | null
           last_term?: string | null
           last_touch_at?: string | null
+          os?: string | null
+          session_count?: number
           site_id?: string
+          viewport?: string | null
         }
         Relationships: [
           {
@@ -824,14 +860,55 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      assert_can_read_sites: {
+        Args: { _site_ids: string[] }
+        Returns: undefined
+      }
       can_read_funnel: { Args: { _funnel_id: string }; Returns: boolean }
       can_read_goal: { Args: { _goal_id: string }; Returns: boolean }
       can_read_site: { Args: { _site_id: string }; Returns: boolean }
       can_write_funnel: { Args: { _funnel_id: string }; Returns: boolean }
       can_write_goal: { Args: { _goal_id: string }; Returns: boolean }
       can_write_site: { Args: { _site_id: string }; Returns: boolean }
+      event_matches_goal: {
+        Args: { _name: string; _path: string; _site_id: string }
+        Returns: boolean
+      }
       is_workspace_member: { Args: { _workspace_id: string }; Returns: boolean }
       is_workspace_writer: { Args: { _workspace_id: string }; Returns: boolean }
+      stats_breakdown: {
+        Args: {
+          _dimension: string
+          _from: string
+          _limit?: number
+          _site_ids: string[]
+          _to: string
+        }
+        Returns: Json
+      }
+      stats_live: { Args: { _site_ids: string[] }; Returns: Json }
+      stats_timeseries: {
+        Args: {
+          _from: string
+          _granularity?: string
+          _site_ids: string[]
+          _to: string
+        }
+        Returns: Json
+      }
+      stats_totals: {
+        Args: {
+          _exclude_bounces?: boolean
+          _from: string
+          _site_ids: string[]
+          _to: string
+        }
+        Returns: Json
+      }
+      traffic_channel: {
+        Args: { _medium: string; _source: string }
+        Returns: string
+      }
     }
     Enums: {
       [_ in never]: never
