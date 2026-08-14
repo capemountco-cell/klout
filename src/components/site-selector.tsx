@@ -142,7 +142,9 @@ export function SiteSheet({
                         "min-h-9 rounded-full border border-hairline px-3 py-1.5 text-xs font-medium",
                         on && "border-transparent",
                       )}
-                      style={on ? { backgroundColor: `${tag.color}22`, color: tag.color } : undefined}
+                      style={
+                        on ? { backgroundColor: `${tag.color}22`, color: tag.color } : undefined
+                      }
                     >
                       {tag.name}
                     </button>

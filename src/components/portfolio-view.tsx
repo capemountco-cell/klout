@@ -270,12 +270,17 @@ export function PortfolioView({
 
   const statsById = useMemo(() => {
     const map = new Map<string, SiteStats>();
-    for (const site of scope.workspace.sites) map.set(site.id, toStats(site.id, rowsBySite.get(site.id)));
+    for (const site of scope.workspace.sites)
+      map.set(site.id, toStats(site.id, rowsBySite.get(site.id)));
     return map;
   }, [scope.workspace.sites, rowsBySite]);
 
   const ranking = useMemo(
-    () => rankPortfolio(rankGroup.map((s) => statsById.get(s.id)!), metric),
+    () =>
+      rankPortfolio(
+        rankGroup.map((s) => statsById.get(s.id)!),
+        metric,
+      ),
     [rankGroup, statsById, metric],
   );
 
@@ -529,7 +534,9 @@ export function PortfolioView({
               aria-pressed={on}
               className={cn(
                 "min-h-9 rounded-full border border-hairline px-3 py-1.5 text-xs font-medium",
-                on ? "border-transparent bg-primary text-primary-foreground" : "text-muted-foreground",
+                on
+                  ? "border-transparent bg-primary text-primary-foreground"
+                  : "text-muted-foreground",
               )}
             >
               Last {d} days
@@ -754,8 +761,7 @@ export function PortfolioView({
                       <p className="text-[11px] text-muted-foreground">
                         {scopeLabel(v.config.scope, scope.workspace)} ·{" "}
                         {metricDef(v.config.metric).label} · {rangeLabel(v.config.range)} ·{" "}
-                        {v.config.comparison} ·{" "}
-                        {SORTS.find((x) => x.id === v.config.sort)?.label} ·{" "}
+                        {v.config.comparison} · {SORTS.find((x) => x.id === v.config.sort)?.label} ·{" "}
                         {ATTRIBUTION_LABELS[v.config.model]}
                       </p>
                     </div>

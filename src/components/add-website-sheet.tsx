@@ -65,7 +65,9 @@ export function AddWebsiteSheet() {
 
   const addSite = useMutation({
     mutationFn: () =>
-      create({ data: { name: name.trim(), domain: domain.trim(), currency: "USD", timezone: "UTC" } }),
+      create({
+        data: { name: name.trim(), domain: domain.trim(), currency: "USD", timezone: "UTC" },
+      }),
     onSuccess: async (result) => {
       await queryClient.invalidateQueries({ queryKey: ["workspace"] });
       if (result.siteId) scope.setSiteId(result.siteId);
