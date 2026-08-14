@@ -68,7 +68,7 @@ export const savePortfolioView = createServerFn({ method: "POST" })
       })
       .select("id, name, config, updated_at")
       .single();
-    if (error) throw new Error(`${error.message} [ws=${data.workspaceId} uid=${context.userId}]`);
+    if (error) throw new Error(error.message);
     return toView(row);
   });
 
