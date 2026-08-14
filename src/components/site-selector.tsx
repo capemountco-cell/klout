@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { openAddWebsite } from "@/lib/add-website";
 import { useScope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 import { createSite, deleteTag, upsertTag } from "@/lib/workspace.functions";
@@ -61,7 +62,6 @@ export function SiteSheet({
 
   const [query, setQuery] = useState("");
   const [activeTags, setActiveTags] = useState<string[]>([]);
-  const [addOpen, setAddOpen] = useState(false);
   const [tagOpen, setTagOpen] = useState(false);
   const [name, setName] = useState("");
   const [domain, setDomain] = useState("");
@@ -79,21 +79,6 @@ export function SiteSheet({
       return matchesQuery && matchesTags;
     });
   }, [scope.workspace.sites, query, activeTags]);
-
-  const addSite = useMutation({
-    mutationFn: () => create({ data: { name, domain, currency: "USD", timezone: "UTC" } }),
-    onSuccess: async (result) => {
-      setName("");
-      setDomain("");
-      setAddOpen(false);
-      onOpenChange(false);
-      await queryClient.invalidateQueries({ queryKey: ["workspace"] });
-      if (result.siteId) scope.setSiteId(result.siteId);
-      toast.success("Website added");
-      navigate({ to: "/stats" });
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
 
   const addTag = useMutation({
     mutationFn: () =>
@@ -157,7 +142,9 @@ export function SiteSheet({
                         "min-h-9 rounded-full border border-hairline px-3 py-1.5 text-xs font-medium",
                         on && "border-transparent",
                       )}
-                      style={on ? { backgroundColor: `${tag.color}22`, color: tag.color } : undefined}
+                      style={
+                        on ? { backgroundColor: `${tag.color}22`, color: tag.color } : undefined
+                      }
                     >
                       {tag.name}
                     </button>
@@ -207,7 +194,14 @@ export function SiteSheet({
             </div>
 
             <div className="grid grid-cols-3 gap-2">
-              <Button className="h-11" onClick={() => setAddOpen(true)} disabled={readOnly}>
+              <Button
+                className="h-11"
+                onClick={() => {
+                  onOpenChange(false);
+                  openAddWebsite();
+                }}
+                disabled={readOnly}
+              >
                 <Plus className="size-4" /> Add
               </Button>
               <Button
@@ -224,47 +218,6 @@ export function SiteSheet({
                 <TagIcon className="size-4" /> Tags
               </Button>
             </div>
-          </div>
-        </DrawerContent>
-      </Drawer>
-
-      <Drawer open={addOpen} onOpenChange={setAddOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>Add Website</DrawerTitle>
-            <DrawerDescription>
-              We'll select it straight away and open its Stats overview.
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="space-y-3 px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-            <div className="space-y-1.5">
-              <Label htmlFor="sel-site-name">Name</Label>
-              <Input
-                id="sel-site-name"
-                className="h-11"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Acme Store"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="sel-site-domain">Domain</Label>
-              <Input
-                id="sel-site-domain"
-                className="h-11"
-                value={domain}
-                onChange={(e) => setDomain(e.target.value)}
-                placeholder="acme.com"
-                inputMode="url"
-              />
-            </div>
-            <Button
-              className="h-11 w-full"
-              disabled={!name.trim() || addSite.isPending}
-              onClick={() => addSite.mutate()}
-            >
-              Add website
-            </Button>
           </div>
         </DrawerContent>
       </Drawer>

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
+import { openAddWebsite } from "@/lib/add-website";
 import { useScope } from "@/lib/scope";
 
 /**
@@ -124,52 +125,50 @@ export function WorkspaceMenu({ mark }: { mark: string }) {
 
       {open && typeof document !== "undefined"
         ? createPortal(
-        <div
-          ref={panelRef}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={titleId}
-          className="fixed inset-0 z-50 flex flex-col bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
-        >
-          <div className="mx-auto flex h-full w-full max-w-2xl flex-col px-6">
-            <div className="flex items-start justify-between pt-6">
-              <p id={titleId} className="text-lg font-medium tracking-tight">
-                {scope.workspace.realWorkspaceName ?? scope.workspace.workspaceName}
-              </p>
-              <button
-                data-autofocus
-                onClick={close}
-                aria-label="Close menu"
-                className="-mr-2 -mt-2 flex size-12 items-center justify-center text-foreground"
-              >
-                <X className="size-7" strokeWidth={1.5} />
-              </button>
-            </div>
+            <div
+              ref={panelRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby={titleId}
+              className="fixed inset-0 z-50 flex flex-col bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+            >
+              <div className="mx-auto flex h-full w-full max-w-2xl flex-col px-6">
+                <div className="flex items-start justify-between pt-6">
+                  <p id={titleId} className="text-lg font-medium tracking-tight">
+                    {scope.workspace.realWorkspaceName ?? scope.workspace.workspaceName}
+                  </p>
+                  <button
+                    data-autofocus
+                    onClick={close}
+                    aria-label="Close menu"
+                    className="-mr-2 -mt-2 flex size-12 items-center justify-center text-foreground"
+                  >
+                    <X className="size-7" strokeWidth={1.5} />
+                  </button>
+                </div>
 
-            <nav className="mt-10 flex-1 overflow-y-auto">
-              {rows.map((row) => (
-                <button
-                  key={row.label}
-                  onClick={() => go(row.run)}
-                  className="flex w-full items-center border-b border-hairline py-6 text-left text-[28px] font-medium leading-none tracking-tight text-foreground"
-                >
-                  {row.label}
-                </button>
-              ))}
-            </nav>
+                <nav className="mt-10 flex-1 overflow-y-auto">
+                  {rows.map((row) => (
+                    <button
+                      key={row.label}
+                      onClick={() => go(row.run)}
+                      className="flex w-full items-center border-b border-hairline py-6 text-left text-[28px] font-medium leading-none tracking-tight text-foreground"
+                    >
+                      {row.label}
+                    </button>
+                  ))}
+                </nav>
 
-            <div className="py-8">
-              <button
-                onClick={() =>
-                  go(() => navigate({ to: "/stats", search: { scope: "portfolio", add: true } }))
-                }
-                className="min-h-14 w-full rounded-full bg-primary px-6 text-base font-semibold text-primary-foreground"
-              >
-                + Add a website
-              </button>
-            </div>
-          </div>
-        </div>,
+                <div className="py-8">
+                  <button
+                    onClick={() => go(() => openAddWebsite())}
+                    className="min-h-14 w-full rounded-full bg-primary px-6 text-base font-semibold text-primary-foreground"
+                  >
+                    + Add a website
+                  </button>
+                </div>
+              </div>
+            </div>,
             document.body,
           )
         : null}

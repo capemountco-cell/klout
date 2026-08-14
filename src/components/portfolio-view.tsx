@@ -67,6 +67,7 @@ import {
 } from "@/lib/portfolio-views.functions";
 import { getPortfolio } from "@/lib/portfolio.functions";
 import type { PortfolioSite } from "@/lib/portfolio.server";
+import { openAddWebsite } from "@/lib/add-website";
 import { useScope } from "@/lib/scope";
 import { classifySite, rankPortfolio, trackerHealth, type SiteStats } from "@/lib/site-state";
 import { useVisibleSites } from "@/lib/use-visible-sites";
@@ -109,16 +110,14 @@ export function PortfolioView({
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [comparing, setComparing] = useState(false);
-  const [addOpen, setAddOpen] = useState(openAdd);
   useEffect(() => {
-    if (openAdd) setAddOpen(true);
+    if (openAdd) openAddWebsite();
   }, [openAdd]);
   const [tagSheet, setTagSheet] = useState(false);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [domain, setDomain] = useState("");
   const [tagName, setTagName] = useState("");
-  const [created, setCreated] = useState<{ publicKey: string; secret: string } | null>(null);
   const [viewName, setViewName] = useState("");
   const [viewSheet, setViewSheet] = useState(false);
   const [activeViewId, setActiveViewId] = useState<string | null>(null);
@@ -271,12 +270,17 @@ export function PortfolioView({
 
   const statsById = useMemo(() => {
     const map = new Map<string, SiteStats>();
-    for (const site of scope.workspace.sites) map.set(site.id, toStats(site.id, rowsBySite.get(site.id)));
+    for (const site of scope.workspace.sites)
+      map.set(site.id, toStats(site.id, rowsBySite.get(site.id)));
     return map;
   }, [scope.workspace.sites, rowsBySite]);
 
   const ranking = useMemo(
-    () => rankPortfolio(rankGroup.map((s) => statsById.get(s.id)!), metric),
+    () =>
+      rankPortfolio(
+        rankGroup.map((s) => statsById.get(s.id)!),
+        metric,
+      ),
     [rankGroup, statsById, metric],
   );
 
@@ -355,18 +359,6 @@ export function PortfolioView({
 
   const settingsSite = scope.workspace.sites.find((s) => s.id === settingsFor) ?? null;
   const selectedSites = scope.workspace.sites.filter((s) => selected.includes(s.id));
-
-  const addSite = useMutation({
-    mutationFn: () => create({ data: { name, domain, currency: "USD", timezone: "UTC" } }),
-    onSuccess: (result) => {
-      setCreated({ publicKey: result.publicKey, secret: result.secret });
-      setName("");
-      setDomain("");
-      void queryClient.invalidateQueries({ queryKey: ["workspace"] });
-      toast.success("Website added");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
 
   const toggleSiteTag = useMutation({
     mutationFn: (input: { site: (typeof scope.workspace.sites)[number]; tagId: string }) =>
@@ -498,10 +490,7 @@ export function PortfolioView({
           <TagIcon className="size-3.5" /> Manage tags
         </button>
         <button
-          onClick={() => {
-            setCreated(null);
-            setAddOpen(true);
-          }}
+          onClick={() => openAddWebsite()}
           className="inline-flex min-h-9 items-center gap-1 rounded-full border border-dashed border-hairline px-3 py-1.5 text-xs font-medium text-muted-foreground"
         >
           <Plus className="size-3.5" /> Add Website
@@ -545,7 +534,9 @@ export function PortfolioView({
               aria-pressed={on}
               className={cn(
                 "min-h-9 rounded-full border border-hairline px-3 py-1.5 text-xs font-medium",
-                on ? "border-transparent bg-primary text-primary-foreground" : "text-muted-foreground",
+                on
+                  ? "border-transparent bg-primary text-primary-foreground"
+                  : "text-muted-foreground",
               )}
             >
               Last {d} days
@@ -770,8 +761,7 @@ export function PortfolioView({
                       <p className="text-[11px] text-muted-foreground">
                         {scopeLabel(v.config.scope, scope.workspace)} ·{" "}
                         {metricDef(v.config.metric).label} · {rangeLabel(v.config.range)} ·{" "}
-                        {v.config.comparison} ·{" "}
-                        {SORTS.find((x) => x.id === v.config.sort)?.label} ·{" "}
+                        {v.config.comparison} · {SORTS.find((x) => x.id === v.config.sort)?.label} ·{" "}
                         {ATTRIBUTION_LABELS[v.config.model]}
                       </p>
                     </div>
@@ -927,79 +917,6 @@ export function PortfolioView({
               </div>
             </div>
           ) : null}
-        </DrawerContent>
-      </Drawer>
-
-      <Drawer open={addOpen} onOpenChange={setAddOpen}>
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>Add Website</DrawerTitle>
-            <DrawerDescription>
-              Give it a name and domain — you'll get an install snippet straight away.
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="space-y-3 px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
-            {created ? (
-              <>
-                <div>
-                  <p className="text-xs font-semibold">Install snippet</p>
-                  <button
-                    className="mt-1 w-full break-all rounded-xl bg-muted p-3 text-left font-mono text-[11px]"
-                    onClick={() =>
-                      copy(
-                        `<script defer src="${origin}${brand.trackerFile}" data-key="${created.publicKey}"></script>`,
-                      )
-                    }
-                  >
-                    {`<script defer src="${origin}${brand.trackerFile}" data-key="${created.publicKey}"></script>`}
-                  </button>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold">Server secret (shown once)</p>
-                  <button
-                    className="mt-1 w-full break-all rounded-xl bg-muted p-3 text-left font-mono text-[11px]"
-                    onClick={() => copy(created.secret)}
-                  >
-                    {created.secret}
-                  </button>
-                </div>
-                <Button className="h-11 w-full" onClick={() => setAddOpen(false)}>
-                  Done
-                </Button>
-              </>
-            ) : (
-              <>
-                <div className="space-y-1.5">
-                  <Label htmlFor="new-site-name">Name</Label>
-                  <Input
-                    id="new-site-name"
-                    className="h-11"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="Acme Store"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="new-site-domain">Domain</Label>
-                  <Input
-                    id="new-site-domain"
-                    className="h-11"
-                    value={domain}
-                    onChange={(e) => setDomain(e.target.value)}
-                    placeholder="acme.com"
-                    inputMode="url"
-                  />
-                </div>
-                <Button
-                  className="h-11 w-full"
-                  disabled={!name.trim() || addSite.isPending}
-                  onClick={() => addSite.mutate()}
-                >
-                  Add website
-                </Button>
-              </>
-            )}
-          </div>
         </DrawerContent>
       </Drawer>
 
