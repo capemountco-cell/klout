@@ -1,6 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { Copy, GitCompare, Plus, Search, Tag as TagIcon, Trash2, X } from "lucide-react";
+import {
+  Bookmark,
+  BookmarkCheck,
+  Copy,
+  GitCompare,
+  Pencil,
+  Plus,
+  Search,
+  Tag as TagIcon,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -26,7 +37,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { brand } from "@/lib/brand";
-import { deltaPct } from "@/lib/metrics";
+import { ATTRIBUTION_LABELS, deltaPct } from "@/lib/metrics";
 import {
   currentValue,
   emptyTotals,
@@ -36,58 +47,35 @@ import {
   splitWindows,
   type MetricId,
 } from "@/lib/portfolio-metrics";
+import {
+  configEquals,
+  DEFAULT_VIEW_CONFIG,
+  parseViewConfig,
+  rangeLabel,
+  resolveRange,
+  scopeLabel,
+  SORTS,
+  type ComparisonMode,
+  type PortfolioViewConfig,
+  type SortId,
+  type ViewRange,
+} from "@/lib/portfolio-views";
+import {
+  deletePortfolioView,
+  listPortfolioViews,
+  savePortfolioView,
+} from "@/lib/portfolio-views.functions";
 import { getPortfolio } from "@/lib/portfolio.functions";
 import type { PortfolioSite } from "@/lib/portfolio.server";
 import { useScope } from "@/lib/scope";
 import { classifySite, rankPortfolio, trackerHealth, type SiteStats } from "@/lib/site-state";
+import { useVisibleSites } from "@/lib/use-visible-sites";
 import { cn } from "@/lib/utils";
 import { createSite, deleteTag, updateSite, upsertTag } from "@/lib/workspace.functions";
 
 const TAG_COLORS = ["#16a34a", "#2563eb", "#db2777", "#ea580c", "#7c3aed", "#0891b2"];
 
-type SortId =
-  | "metric"
-  | "growth"
-  | "decline"
-  | "current"
-  | "name"
-  | "health"
-  | "recent_event"
-  | "recently_added";
-
-const SORTS: { id: SortId; label: string }[] = [
-  { id: "metric", label: "Top by metric" },
-  { id: "growth", label: "Fastest growth" },
-  { id: "decline", label: "Largest decline" },
-  { id: "current", label: "Current value" },
-  { id: "name", label: "Name" },
-  { id: "health", label: "Tracker health" },
-  { id: "recent_event", label: "Most recent event" },
-  { id: "recently_added", label: "Recently added" },
-];
-
 const HEALTH_ORDER = { disconnected: 0, not_installed: 1, collecting: 2, healthy: 3 } as const;
-
-type SavedView = {
-  id: string;
-  name: string;
-  siteIds: string[];
-  metric: MetricId;
-  sort: SortId;
-  tagIds: string[];
-};
-
-const VIEWS_KEY = `${brand.storagePrefix}:portfolio-views`;
-
-function readViews(): SavedView[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = JSON.parse(window.localStorage.getItem(VIEWS_KEY) ?? "[]");
-    return Array.isArray(raw) ? (raw as SavedView[]) : [];
-  } catch {
-    return [];
-  }
-}
 
 function toStats(siteId: string, row: PortfolioSite | undefined): SiteStats {
   const windows = row ? splitWindows(row.series) : null;
@@ -125,27 +113,146 @@ export function PortfolioView({ onOpenSite }: { onOpenSite?: (siteId: string) =>
   const [domain, setDomain] = useState("");
   const [tagName, setTagName] = useState("");
   const [created, setCreated] = useState<{ publicKey: string; secret: string } | null>(null);
-  const [views, setViews] = useState<SavedView[]>([]);
   const [viewName, setViewName] = useState("");
+  const [viewSheet, setViewSheet] = useState(false);
+  const [activeViewId, setActiveViewId] = useState<string | null>(null);
+  const [editingViewId, setEditingViewId] = useState<string | null>(null);
+  const [range, setRange] = useState<ViewRange>(DEFAULT_VIEW_CONFIG.range);
+  const [comparison, setComparison] = useState<ComparisonMode>(DEFAULT_VIEW_CONFIG.comparison);
 
-  useEffect(() => setViews(readViews()), []);
+  /** Views belong to the user's own workspace, even while demo data is shown. */
+  const viewsWorkspaceId = scope.workspace.realWorkspaceId ?? scope.workspace.workspaceId;
+  const listViews = useServerFn(listPortfolioViews);
+  const persistView = useServerFn(savePortfolioView);
+  const removeView = useServerFn(deletePortfolioView);
+  const { visibleIds, tabActive, register, prune } = useVisibleSites();
 
   const readOnly = scope.workspace.isDemo;
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const allSiteIds = useMemo(() => scope.workspace.sites.map((s) => s.id), [scope.workspace.sites]);
 
+  /** One batched request for the whole portfolio — never one per website. */
   const portfolio = useQuery({
     queryKey: ["portfolio", allSiteIds],
     enabled: allSiteIds.length > 0,
-    refetchInterval: 30_000,
+    refetchInterval: tabActive ? 120_000 : false,
     queryFn: () => fetchPortfolio({ data: { siteIds: allSiteIds } }),
+  });
+
+  /**
+   * Realtime layer: one batched refresh for the cards currently on screen.
+   * It pauses in a background tab and is torn down whenever the visible set
+   * changes (filters, saved views, route changes), so nothing leaks.
+   */
+  const liveIds = useMemo(() => [...visibleIds].sort(), [visibleIds]);
+  const live = useQuery({
+    queryKey: ["portfolio-live", liveIds.join(",")],
+    enabled: liveIds.length > 0 && tabActive,
+    refetchInterval: tabActive ? 15_000 : false,
+    queryFn: () => fetchPortfolio({ data: { siteIds: liveIds } }),
   });
 
   const rowsBySite = useMemo(() => {
     const map = new Map<string, PortfolioSite>();
     for (const row of portfolio.data ?? []) map.set(row.siteId, row);
+    // Only affected cards change: fresher rows replace their own entry.
+    for (const row of live.data ?? []) map.set(row.siteId, row);
     return map;
-  }, [portfolio.data]);
+  }, [portfolio.data, live.data]);
+
+  const views = useQuery({
+    queryKey: ["portfolio-views", viewsWorkspaceId],
+    queryFn: () => listViews({ data: { workspaceId: viewsWorkspaceId } }),
+  });
+
+  const currentConfig = useMemo<PortfolioViewConfig>(
+    () => ({
+      scope: selected.length
+        ? { kind: "sites", siteIds: selected }
+        : activeTags.length
+          ? { kind: "tags", tagIds: activeTags }
+          : { kind: "all" },
+      metric,
+      range,
+      comparison,
+      sort,
+      model: scope.model,
+    }),
+    [selected, activeTags, metric, range, comparison, sort, scope.model],
+  );
+
+  const activeView = (views.data ?? []).find((v) => v.id === activeViewId) ?? null;
+  const viewDirty = activeView ? !configEquals(activeView.config, currentConfig) : false;
+
+  function applyView(view: { id: string; config: PortfolioViewConfig }) {
+    const c = view.config;
+    setMetric(c.metric);
+    setSort(c.sort);
+    setRange(c.range);
+    setComparison(c.comparison);
+    scope.setModel(c.model);
+    if (c.scope.kind === "tags") {
+      setActiveTags(c.scope.tagIds);
+      setSelected([]);
+      setSelecting(false);
+    } else if (c.scope.kind === "sites") {
+      setActiveTags([]);
+      setSelected(c.scope.siteIds.filter((id) => allSiteIds.includes(id)));
+      setSelecting(true);
+    } else {
+      setActiveTags([]);
+      setSelected([]);
+      setSelecting(false);
+    }
+    setActiveViewId(view.id);
+  }
+
+  const saveView = useMutation({
+    mutationFn: (input: { id?: string; name: string }) =>
+      persistView({
+        data: {
+          ...(input.id ? { id: input.id } : {}),
+          workspaceId: viewsWorkspaceId,
+          name: input.name,
+          config: parseViewConfig(currentConfig) as unknown as Record<string, unknown>,
+        },
+      }),
+    onSuccess: (view) => {
+      setActiveViewId(view.id);
+      setViewName("");
+      setEditingViewId(null);
+      void queryClient.invalidateQueries({ queryKey: ["portfolio-views"] });
+      toast.success("View saved");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const renameView = useMutation({
+    mutationFn: (input: { id?: string; name: string; config: PortfolioViewConfig }) =>
+      persistView({
+        data: {
+          ...(input.id ? { id: input.id } : {}),
+          workspaceId: viewsWorkspaceId,
+          name: input.name,
+          config: parseViewConfig(input.config) as unknown as Record<string, unknown>,
+        },
+      }),
+    onSuccess: () => {
+      setEditingViewId(null);
+      setViewName("");
+      void queryClient.invalidateQueries({ queryKey: ["portfolio-views"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const dropView = useMutation({
+    mutationFn: (id: string) => removeView({ data: { id } }),
+    onSuccess: (_r, id) => {
+      if (activeViewId === id) setActiveViewId(null);
+      void queryClient.invalidateQueries({ queryKey: ["portfolio-views"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
 
   /** Ranking group = the whole portfolio, or the selected tag group. */
   const rankGroup = useMemo(
@@ -174,24 +281,42 @@ export function PortfolioView({ onOpenSite }: { onOpenSite?: (siteId: string) =>
         !q || site.name.toLowerCase().includes(q) || (site.domain ?? "").toLowerCase().includes(q),
     );
     const value = (id: string) => metricValue(statsById.get(id)!.current, metric);
+    /**
+     * Growth compares the period with its equivalent previous period. A zero
+     * previous period is never rendered as infinite growth — those sites sort
+     * as "New activity" (just under the best measurable growth) and the card
+     * shows that wording instead of a percentage.
+     */
+    const NEW_ACTIVITY = Number.MAX_SAFE_INTEGER;
     const growth = (id: string) => {
       const s = statsById.get(id)!;
-      return deltaPct(metricValue(s.current, metric), metricValue(s.previous, metric)) ?? -Infinity;
+      const cur = metricValue(s.current, metric);
+      const prev = metricValue(s.previous, metric);
+      if (prev <= 0) return cur > 0 ? NEW_ACTIVITY : -Infinity;
+      return deltaPct(cur, prev) ?? -Infinity;
     };
     const current = (id: string) => {
       const row = rowsBySite.get(id);
-      return row ? currentValue(row, metric, "USD").value : 0;
+      return row ? currentValue(row, metric, row.currency).value : 0;
     };
-    return [...list].sort((a, b) => {
+    /** Stable secondary sort so tied cards never jump between refreshes. */
+    const tiebreak = (a: (typeof list)[number], b: (typeof list)[number]) =>
+      (a.domain ?? a.name).localeCompare(b.domain ?? b.name) || a.id.localeCompare(b.id);
+
+    const primary = (a: (typeof list)[number], b: (typeof list)[number]) => {
       switch (sort) {
         case "growth":
           return growth(b.id) - growth(a.id);
-        case "decline":
-          return growth(a.id) - growth(b.id);
+        case "decline": {
+          // "New activity" is growth, not decline: keep it out of the top.
+          const ga = growth(a.id) === NEW_ACTIVITY ? Infinity : growth(a.id);
+          const gb = growth(b.id) === NEW_ACTIVITY ? Infinity : growth(b.id);
+          return ga - gb;
+        }
         case "current":
           return current(b.id) - current(a.id);
         case "name":
-          return (a.domain ?? a.name).localeCompare(b.domain ?? b.name);
+          return 0;
         case "health": {
           const h = (id: string, hasKey: boolean) =>
             HEALTH_ORDER[trackerHealth(statsById.get(id)!, hasKey)];
@@ -208,10 +333,19 @@ export function PortfolioView({ onOpenSite }: { onOpenSite?: (siteId: string) =>
             new Date(rowsBySite.get(a.id)?.createdAt ?? 0).getTime()
           );
         default:
-          return metricDef(metric).id === "bounce" ? value(a.id) - value(b.id) : value(b.id) - value(a.id);
+          return metric === "bounce" ? value(a.id) - value(b.id) : value(b.id) - value(a.id);
       }
-    });
+    };
+
+    // Sorting always runs over the complete filtered portfolio, not the cards
+    // that happen to be rendered.
+    return [...list].sort((a, b) => primary(a, b) || tiebreak(a, b));
   }, [rankGroup, query, sort, metric, statsById, rowsBySite]);
+
+  // Cards that left the filtered set must also leave the realtime set.
+  useEffect(() => {
+    prune(visible.map((s) => s.id));
+  }, [visible, prune]);
 
   const settingsSite = scope.workspace.sites.find((s) => s.id === settingsFor) ?? null;
   const selectedSites = scope.workspace.sites.filter((s) => selected.includes(s.id));
@@ -276,12 +410,6 @@ export function PortfolioView({ onOpenSite }: { onOpenSite?: (siteId: string) =>
     toast.success("Copied");
   }
 
-  function persistViews(next: SavedView[]) {
-    setViews(next);
-    if (typeof window !== "undefined")
-      window.localStorage.setItem(VIEWS_KEY, JSON.stringify(next));
-  }
-
   function openSite(id: string) {
     scope.setSiteId(id);
     onOpenSite?.(id);
@@ -297,6 +425,10 @@ export function PortfolioView({ onOpenSite }: { onOpenSite?: (siteId: string) =>
           currency: s.currency,
         }))}
         metric={metric}
+        initialMode={comparison}
+        initialRange={range}
+        onModeChange={setComparison}
+        onRangeChange={setRange}
         onClose={() => setComparing(false)}
       />
     );
@@ -397,6 +529,35 @@ export function PortfolioView({ onOpenSite }: { onOpenSite?: (siteId: string) =>
         </Select>
       </div>
 
+      <div className="flex flex-wrap items-center gap-1.5">
+        {([7, 30, 90] as const).map((d) => {
+          const on = range.kind === "relative" && range.days === d;
+          return (
+            <button
+              key={d}
+              onClick={() => setRange({ kind: "relative", days: d })}
+              aria-pressed={on}
+              className={cn(
+                "min-h-9 rounded-full border border-hairline px-3 py-1.5 text-xs font-medium",
+                on ? "border-transparent bg-primary text-primary-foreground" : "text-muted-foreground",
+              )}
+            >
+              Last {d} days
+            </button>
+          );
+        })}
+        <span className="text-[11px] text-muted-foreground">
+          Comparison range · {rangeLabel(range)}
+        </span>
+      </div>
+
+      {metric === "visitors" || metric === "sessions" ? (
+        <p className="text-[11px] text-muted-foreground">
+          Portfolio totals are <strong className="font-semibold">summed site visitors</strong>.
+          Visitors may appear on more than one selected website.
+        </p>
+      ) : null}
+
       {metricDef(metric).revenue ? <AttributionNote /> : null}
 
       {selecting ? (
@@ -434,68 +595,60 @@ export function PortfolioView({ onOpenSite }: { onOpenSite?: (siteId: string) =>
               Compare {selected.length}
             </Button>
           </div>
-          <div className="flex gap-2">
-            <Input
-              value={viewName}
-              onChange={(e) => setViewName(e.target.value)}
-              placeholder="Save as view (e.g. Client A)"
-              className="h-9"
-            />
-            <Button
-              variant="outline"
-              className="h-9"
-              disabled={!viewName.trim() || selected.length === 0}
-              onClick={() => {
-                persistViews([
-                  ...views,
-                  {
-                    id: crypto.randomUUID(),
-                    name: viewName.trim(),
-                    siteIds: selected,
-                    metric,
-                    sort,
-                    tagIds: activeTags,
-                  },
-                ]);
-                setViewName("");
-                toast.success("View saved");
-              }}
-            >
-              Save
-            </Button>
-          </div>
         </Card>
       ) : null}
 
-      {views.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5">
-          {views.map((v) => (
+      {/* Saved views: one tap applies the complete stored configuration. */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {(views.data ?? []).map((v) => {
+          const on = v.id === activeViewId;
+          return (
             <span
               key={v.id}
-              className="inline-flex items-center gap-1 rounded-full border border-hairline px-2.5 py-1 text-[11px] font-medium"
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border border-hairline px-2.5 py-1 text-[11px] font-medium",
+                on && "border-primary bg-primary/10 text-primary",
+              )}
             >
               <button
-                onClick={() => {
-                  setMetric(v.metric);
-                  setSort(v.sort);
-                  setActiveTags(v.tagIds);
-                  setSelected(v.siteIds);
-                  setSelecting(true);
-                }}
+                onClick={() => applyView(v)}
+                aria-pressed={on}
+                title={`${scopeLabel(v.config.scope, scope.workspace)} · ${metricDef(v.config.metric).label} · ${rangeLabel(v.config.range)}`}
               >
+                {on ? (
+                  <BookmarkCheck className="mr-1 inline size-3" aria-hidden />
+                ) : (
+                  <Bookmark className="mr-1 inline size-3" aria-hidden />
+                )}
                 {v.name}
+                {on && viewDirty ? " ·" : ""}
               </button>
-              <button
-                onClick={() => persistViews(views.filter((x) => x.id !== v.id))}
-                aria-label={`Delete view ${v.name}`}
-                className="text-muted-foreground"
-              >
-                <X className="size-3" />
-              </button>
+              {on && viewDirty ? (
+                <button
+                  onClick={() => saveView.mutate({ id: v.id, name: v.name })}
+                  className="underline"
+                >
+                  Resave
+                </button>
+              ) : null}
             </span>
-          ))}
-        </div>
-      ) : null}
+          );
+        })}
+        <button
+          onClick={() => setViewSheet(true)}
+          className="inline-flex min-h-9 items-center gap-1 rounded-full border border-dashed border-hairline px-3 py-1.5 text-xs font-medium text-muted-foreground"
+        >
+          <Bookmark className="size-3.5" /> Saved views
+        </button>
+        {activeViewId ? (
+          <button
+            onClick={() => setActiveViewId(null)}
+            className="inline-flex min-h-9 items-center gap-1 rounded-full px-2 py-1.5 text-xs text-muted-foreground"
+          >
+            <X className="size-3.5" /> Clear view
+          </button>
+        ) : null}
+      </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
         {portfolio.isLoading
@@ -543,6 +696,7 @@ export function PortfolioView({ onOpenSite }: { onOpenSite?: (siteId: string) =>
                     )
                   }
                   onMenu={() => setSettingsFor(site.id)}
+                  cardRef={register(site.id)}
                 />
               );
             })
@@ -550,6 +704,150 @@ export function PortfolioView({ onOpenSite }: { onOpenSite?: (siteId: string) =>
       </div>
 
       {/* Site settings, tags and tracker install details */}
+      {/* Saved views: create, rename, resave, duplicate, delete. */}
+      <Drawer open={viewSheet} onOpenChange={setViewSheet}>
+        <DrawerContent>
+          <DrawerHeader className="text-left">
+            <DrawerTitle>Saved views</DrawerTitle>
+            <DrawerDescription>
+              A view stores its configuration only — websites or tag group, metric, range,
+              comparison mode, sort and attribution model. Relative ranges stay relative.
+            </DrawerDescription>
+          </DrawerHeader>
+          <div className="space-y-3 px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+            <Card className="space-y-2">
+              <p className="text-xs font-medium">Save current configuration</p>
+              <p className="text-[11px] text-muted-foreground">
+                {scopeLabel(currentConfig.scope, scope.workspace)} · {metricDef(metric).label} ·{" "}
+                {rangeLabel(range)} · {comparison} · {SORTS.find((x) => x.id === sort)?.label} ·{" "}
+                {ATTRIBUTION_LABELS[scope.model]}
+              </p>
+              <div className="flex gap-2">
+                <Input
+                  value={viewName}
+                  onChange={(e) => setViewName(e.target.value)}
+                  placeholder="View name (e.g. Client A)"
+                  className="h-11"
+                  aria-label="View name"
+                />
+                <Button
+                  className="h-11"
+                  disabled={!viewName.trim() || saveView.isPending}
+                  onClick={() =>
+                    saveView.mutate(
+                      editingViewId
+                        ? { id: editingViewId, name: viewName.trim() }
+                        : { name: viewName.trim() },
+                    )
+                  }
+                >
+                  {editingViewId ? "Resave" : "Save"}
+                </Button>
+              </div>
+            </Card>
+
+            {(views.data ?? []).length === 0 ? (
+              <p className="text-sm text-muted-foreground">No saved views yet.</p>
+            ) : null}
+
+            <div className="space-y-2">
+              {(views.data ?? []).map((v) => (
+                <Card key={v.id} className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold">
+                        {v.name}
+                        {v.id === activeViewId ? (
+                          <span className="ml-1 text-[11px] font-medium text-primary">Active</span>
+                        ) : null}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {scopeLabel(v.config.scope, scope.workspace)} ·{" "}
+                        {metricDef(v.config.metric).label} · {rangeLabel(v.config.range)} ·{" "}
+                        {v.config.comparison} ·{" "}
+                        {SORTS.find((x) => x.id === v.config.sort)?.label} ·{" "}
+                        {ATTRIBUTION_LABELS[v.config.model]}
+                      </p>
+                    </div>
+                    <Button
+                      className="h-9"
+                      onClick={() => {
+                        applyView(v);
+                        setViewSheet(false);
+                      }}
+                    >
+                      Apply
+                    </Button>
+                  </div>
+                  {editingViewId === v.id ? (
+                    <div className="flex gap-2">
+                      <Input
+                        value={viewName}
+                        onChange={(e) => setViewName(e.target.value)}
+                        className="h-10"
+                        aria-label={`Rename ${v.name}`}
+                      />
+                      <Button
+                        variant="outline"
+                        className="h-10"
+                        disabled={!viewName.trim()}
+                        onClick={() =>
+                          renameView.mutate({
+                            id: v.id,
+                            name: viewName.trim(),
+                            config: v.config,
+                          })
+                        }
+                      >
+                        Rename
+                      </Button>
+                    </div>
+                  ) : null}
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      className="h-9"
+                      onClick={() => {
+                        setEditingViewId(editingViewId === v.id ? null : v.id);
+                        setViewName(editingViewId === v.id ? "" : v.name);
+                      }}
+                    >
+                      <Pencil className="size-3.5" /> Rename
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="h-9"
+                      onClick={() => saveView.mutate({ id: v.id, name: v.name })}
+                    >
+                      Save current here
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="h-9"
+                      onClick={() =>
+                        renameView.mutate({
+                          name: `${v.name} copy`,
+                          config: v.config,
+                        })
+                      }
+                    >
+                      <Copy className="size-3.5" /> Duplicate
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="h-9 text-destructive"
+                      onClick={() => dropView.mutate(v.id)}
+                    >
+                      <Trash2 className="size-3.5" /> Delete
+                    </Button>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          </div>
+        </DrawerContent>
+      </Drawer>
+
       <Drawer open={Boolean(settingsSite)} onOpenChange={(o) => !o && setSettingsFor(null)}>
         <DrawerContent>
           <DrawerHeader className="text-left">

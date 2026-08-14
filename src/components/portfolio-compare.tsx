@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
 import { AttributionNote } from "@/components/attribution";
@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatMetric, metricDef, metricValue, PORTFOLIO_METRICS, sumPoints, type MetricId } from "@/lib/portfolio-metrics";
+import { resolveRange, type ViewRange } from "@/lib/portfolio-views";
 import { getPortfolioRange } from "@/lib/portfolio.functions";
 import type { PortfolioPoint } from "@/lib/portfolio.server";
 import { cn } from "@/lib/utils";
@@ -44,27 +45,63 @@ function isoDay(d: Date) {
 export function PortfolioCompare({
   sites,
   metric: initialMetric,
+  initialMode = "compare",
+  initialRange,
+  onModeChange,
+  onRangeChange,
   onClose,
 }: {
   sites: SiteLite[];
   metric: MetricId;
+  initialMode?: Mode;
+  initialRange?: ViewRange;
+  onModeChange?: (mode: Mode) => void;
+  onRangeChange?: (range: ViewRange) => void;
   onClose: () => void;
 }) {
   const fetchRange = useServerFn(getPortfolioRange);
   const [metric, setMetric] = useState<MetricId>(initialMetric);
-  const [days, setDays] = useState<7 | 30 | 90 | 0>(30);
-  const [mode, setMode] = useState<Mode>("compare");
+  const [days, setDays] = useState<7 | 30 | 90 | 0>(
+    initialRange?.kind === "relative" && [7, 30, 90].includes(initialRange.days)
+      ? (initialRange.days as 7 | 30 | 90)
+      : initialRange?.kind === "fixed"
+        ? 0
+        : 30,
+  );
+  const [mode, setModeState] = useState<Mode>(initialMode);
   const [hidden, setHidden] = useState<string[]>([]);
-  const [customFrom, setCustomFrom] = useState(isoDay(new Date(Date.now() - 29 * 86_400_000)));
-  const [customTo, setCustomTo] = useState(isoDay(new Date()));
+  const [currencyFilter, setCurrencyFilter] = useState<string | null>(null);
+  const [customFrom, setCustomFrom] = useState(
+    initialRange?.kind === "fixed"
+      ? initialRange.from
+      : isoDay(new Date(Date.now() - 29 * 86_400_000)),
+  );
+  const [customTo, setCustomTo] = useState(
+    initialRange?.kind === "fixed" ? initialRange.to : isoDay(new Date()),
+  );
 
-  const { from, to } = useMemo(() => {
-    if (days === 0) return { from: customFrom, to: customTo };
-    return {
-      from: isoDay(new Date(Date.now() - (days - 1) * 86_400_000)),
-      to: isoDay(new Date()),
-    };
+  function setMode(next: Mode) {
+    setModeState(next);
+    onModeChange?.(next);
+  }
+
+  /** Relative selections stay relative in saved views; custom stays fixed. */
+  useEffect(() => {
+    onRangeChange?.(
+      days === 0
+        ? { kind: "fixed", from: customFrom, to: customTo }
+        : { kind: "relative", days },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [days, customFrom, customTo]);
+
+  const { from, to } = useMemo(
+    () =>
+      resolveRange(
+        days === 0 ? { kind: "fixed", from: customFrom, to: customTo } : { kind: "relative", days },
+      ),
+    [days, customFrom, customTo],
+  );
 
   const siteIds = sites.map((s) => s.id);
   const query = useQuery({
@@ -76,7 +113,8 @@ export function PortfolioCompare({
   const currencies = Array.from(new Set(sites.map((s) => s.currency)));
   const revenueMetric = metricDef(metric).revenue === true;
   const mixedCurrency = revenueMetric && currencies.length > 1;
-  const currency = currencies[0] ?? "USD";
+  /** Mixed currencies are grouped, never silently added together. */
+  const currency = (mixedCurrency ? (currencyFilter ?? currencies[0]) : currencies[0]) ?? "USD";
 
   const byId = useMemo(() => {
     const map = new Map<string, PortfolioPoint[]>();
@@ -85,7 +123,20 @@ export function PortfolioCompare({
   }, [query.data]);
 
   const days_ = query.data?.[0]?.series.map((p) => p.day) ?? [];
-  const visible = sites.filter((s) => !hidden.includes(s.id));
+  const visible = sites.filter(
+    (s) => !hidden.includes(s.id) && (!mixedCurrency || s.currency === currency),
+  );
+
+  /** One labelled total per currency group. */
+  const currencyTotals = useMemo(() => {
+    if (!mixedCurrency) return [];
+    return currencies.map((code) => {
+      const points = sites
+        .filter((s) => s.currency === code && !hidden.includes(s.id))
+        .flatMap((s) => byId.get(s.id) ?? []);
+      return { code, value: metricValue(sumPoints(points), metric) };
+    });
+  }, [mixedCurrency, currencies, sites, hidden, byId, metric]);
 
   /** Combined: aggregate the raw components first, then derive the metric. */
   const combined = useMemo(() => {
@@ -233,14 +284,44 @@ export function PortfolioCompare({
       {revenueMetric ? <AttributionNote /> : null}
 
       {mixedCurrency ? (
-        <Card>
-          <p className="text-xs text-muted-foreground">
-            These websites report in {currencies.join(", ")}. Revenue is not combined across
-            currencies — filter to one currency or set a single reporting currency per website.
-          </p>
-        </Card>
-      ) : (
         <Card className="space-y-2">
+          <p className="text-xs text-muted-foreground">
+            These websites report in {currencies.join(", ")}. Totals are grouped by currency and
+            never added together.
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            {currencyTotals.map((t) => (
+              <div key={t.code} className="rounded-xl border border-hairline p-2">
+                <p className="text-[10px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
+                  {t.code}
+                </p>
+                <p className="text-[17px] font-semibold tabular-nums">
+                  {formatMetric(t.value, metric, t.code)}
+                </p>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {currencies.map((code) => (
+              <button
+                key={code}
+                onClick={() => setCurrencyFilter(code)}
+                aria-pressed={code === currency}
+                className={cn(
+                  "min-h-9 rounded-full border border-hairline px-3 py-1.5 text-xs font-medium",
+                  code === currency
+                    ? "border-transparent bg-primary text-primary-foreground"
+                    : "text-muted-foreground",
+                )}
+              >
+                Chart {code}
+              </button>
+            ))}
+          </div>
+        </Card>
+      ) : null}
+
+      <Card className="space-y-2">
           {mode === "combined" ? (
             <div>
               <p className="text-[10px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
@@ -398,8 +479,7 @@ export function PortfolioCompare({
               50,000-visitor site can be compared on trend shape.
             </p>
           ) : null}
-        </Card>
-      )}
+      </Card>
     </div>
   );
 }
