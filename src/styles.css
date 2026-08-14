@@ -30,6 +30,12 @@
   --color-surge-soft: var(--surge-soft);
   --color-viral: var(--viral);
   --color-viral-soft: var(--viral-soft);
+  --color-breakdown-active: var(--breakdown-active);
+  --color-breakdown-active-foreground: var(--breakdown-active-foreground);
+  --color-breakdown-medium: var(--breakdown-medium);
+  --color-breakdown-medium-foreground: var(--breakdown-medium-foreground);
+  --color-breakdown-inactive: var(--breakdown-inactive);
+  --color-breakdown-inactive-foreground: var(--breakdown-inactive-foreground);
   --color-surface: var(--surface);
   --color-hairline: var(--hairline);
 
