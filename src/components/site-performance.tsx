@@ -109,9 +109,16 @@ export function Sparkline({
   const width = 100;
   const height = 28;
   const step = values.length > 1 ? width / (values.length - 1) : width;
-  const path = values
-    .map((v, i) => `${i === 0 ? "M" : "L"}${(i * step).toFixed(2)},${(height - (v / max) * height).toFixed(2)}`)
-    .join(" ");
+  /** No history yet: draw a flat baseline instead of an invalid empty path. */
+  const path =
+    values.length === 0
+      ? `M0,${height} L${width},${height}`
+      : values
+          .map(
+            (v, i) =>
+              `${i === 0 ? "M" : "L"}${(i * step).toFixed(2)},${(height - (v / max) * height).toFixed(2)}`,
+          )
+          .join(" ");
   const area = `${path} L${width},${height} L0,${height} Z`;
 
   return (
