@@ -265,8 +265,8 @@ export function ShareButton({ className }: { className?: string }) {
   const queryClient = useQueryClient();
 
   const sites = useMemo(
-    () => (scope.sites ?? []).map((s) => ({ id: s.id, name: s.name })),
-    [scope.sites],
+    () => scope.workspace.sites.map((s) => ({ id: s.id, name: s.name })),
+    [scope.workspace.sites],
   );
 
   const [config, setConfig] = useState<Config>({
@@ -383,8 +383,8 @@ export function SharedLinks() {
   const [config, setConfig] = useState<Config | null>(null);
 
   const sites = useMemo(
-    () => (scope.sites ?? []).map((s) => ({ id: s.id, name: s.name })),
-    [scope.sites],
+    () => scope.workspace.sites.map((s) => ({ id: s.id, name: s.name })),
+    [scope.workspace.sites],
   );
 
   const { data, isPending } = useQuery({
