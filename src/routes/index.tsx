@@ -38,11 +38,22 @@ function Landing() {
         </h1>
         <p className="mt-4 text-base leading-relaxed text-muted-foreground">{brand.description}</p>
 
+        <p className="mt-3 text-xs text-muted-foreground">
+          No account, no email — it just works in this browser.
+        </p>
+
         <div className="mt-7 flex gap-3">
           <Button asChild className="h-12 flex-1 text-base">
-            <Link to="/auth">Get started</Link>
+            <Link to="/dashboard">Get started</Link>
           </Button>
         </div>
+
+        <Link
+          to="/auth"
+          className="mt-4 text-center text-sm text-muted-foreground underline-offset-4 hover:underline"
+        >
+          Already have a handle and PIN? Restore your workspace
+        </Link>
 
         <div className="mt-12 space-y-3">
           {POINTS.map(([title, body]) => (

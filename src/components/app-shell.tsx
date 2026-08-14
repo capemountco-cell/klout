@@ -21,7 +21,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { supabase } from "@/integrations/supabase/client";
 import { brand } from "@/lib/brand";
 import { ATTRIBUTION_LABELS } from "@/lib/metrics";
 import { RANGES, useScope } from "@/lib/scope";
@@ -51,11 +50,10 @@ export function AppShell({
   const queryClient = useQueryClient();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
-  async function signOut() {
+  async function switchWorkspace() {
     await queryClient.cancelQueries();
     queryClient.clear();
-    await supabase.auth.signOut();
-    navigate({ to: "/auth", replace: true });
+    navigate({ to: "/auth" });
   }
 
   const activeName =
@@ -93,8 +91,8 @@ export function AppShell({
               <DropdownMenuItem onSelect={() => navigate({ to: "/settings" })}>
                 Settings
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => void signOut()}>
-                <LogOut className="size-4" /> Sign out
+              <DropdownMenuItem onSelect={() => void switchWorkspace()}>
+                <LogOut className="size-4" /> Restore another workspace
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
