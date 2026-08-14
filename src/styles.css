@@ -97,6 +97,13 @@
   --positive-foreground: oklch(0.99 0 0);
   --positive-soft: oklch(0.955 0.03 152);
   --negative: oklch(0.55 0.19 25);
+  /* Breakdown volume fills: high-contrast grayscale, never semantic green. */
+  --breakdown-active: oklch(0.17 0.005 285);
+  --breakdown-active-foreground: oklch(0.99 0 0);
+  --breakdown-medium: oklch(0.68 0.02 285);
+  --breakdown-medium-foreground: oklch(0.17 0.005 285);
+  --breakdown-inactive: oklch(0.96 0.002 285);
+  --breakdown-inactive-foreground: oklch(0.17 0.005 285);
   /* Performance states: AA-contrast on light surfaces. */
   --surge: oklch(0.55 0.15 58);
   --surge-soft: oklch(0.955 0.04 68);
