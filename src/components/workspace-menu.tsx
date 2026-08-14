@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
 import { useScope } from "@/lib/scope";
@@ -121,7 +122,8 @@ export function WorkspaceMenu({ mark }: { mark: string }) {
         <span className="text-sm font-semibold">{mark}</span>
       </Button>
 
-      {open ? (
+      {open && typeof document !== "undefined"
+        ? createPortal(
         <div
           ref={panelRef}
           role="dialog"
@@ -167,8 +169,10 @@ export function WorkspaceMenu({ mark }: { mark: string }) {
               </button>
             </div>
           </div>
-        </div>
-      ) : null}
+        </div>,
+            document.body,
+          )
+        : null}
     </>
   );
 }
