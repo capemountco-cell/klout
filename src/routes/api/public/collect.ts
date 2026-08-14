@@ -1,0 +1,228 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { z } from "zod";
+
+import {
+  SESSION_WINDOW_MS,
+  corsHeaders,
+  hostAllowed,
+  isDirectSource,
+  json,
+  normalizeSource,
+  rateLimit,
+} from "@/lib/ingest.server";
+
+const payloadSchema = z.object({
+  key: z.string().min(6).max(120),
+  vid: z.string().min(6).max(80),
+  sid: z.string().min(6).max(80),
+  eid: z.string().min(6).max(80),
+  type: z.enum(["pageview", "custom", "identify"]),
+  name: z.string().max(120).optional().nullable(),
+  path: z.string().max(512).optional().nullable(),
+  href: z.string().max(1024).optional().nullable(),
+  referrer: z.string().max(1024).optional().nullable(),
+  externalId: z.string().max(200).optional().nullable(),
+  device: z.enum(["mobile", "tablet", "desktop"]).optional(),
+  props: z.record(z.string(), z.unknown()).optional(),
+  utm: z
+    .object({
+      source: z.string().max(120).nullable().optional(),
+      medium: z.string().max(120).nullable().optional(),
+      campaign: z.string().max(160).nullable().optional(),
+      term: z.string().max(160).nullable().optional(),
+      content: z.string().max(160).nullable().optional(),
+    })
+    .nullable()
+    .optional(),
+});
+
+export const Route = createFileRoute("/api/public/collect")({
+  server: {
+    handlers: {
+      OPTIONS: async () => new Response(null, { status: 204, headers: corsHeaders }),
+      POST: async ({ request }) => {
+        let raw: unknown;
+        try {
+          raw = await request.json();
+        } catch {
+          return json({ error: "invalid json" }, 400);
+        }
+        const parsed = payloadSchema.safeParse(raw);
+        if (!parsed.success) return json({ error: "invalid payload" }, 400);
+        const body = parsed.data;
+
+        if (!rateLimit(`collect:${body.key}`, 600)) return json({ error: "rate limited" }, 429);
+
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+        const { data: keyRow } = await supabaseAdmin
+          .from("tracking_keys")
+          .select("site_id, revoked_at, sites!inner(id, workspace_id, allowed_hosts, domain)")
+          .eq("public_key", body.key)
+          .maybeSingle();
+
+        if (!keyRow || keyRow.revoked_at) return json({ error: "unknown key" }, 404);
+        const site = keyRow.sites as unknown as {
+          id: string;
+          workspace_id: string;
+          allowed_hosts: string[];
+          domain: string | null;
+        };
+
+        const origin = request.headers.get("origin");
+        if (!hostAllowed(site.allowed_hosts ?? [], origin ?? body.href ?? null)) {
+          return json({ error: "host not allowed" }, 403);
+        }
+
+        const nowIso = new Date().toISOString();
+        const attribution = normalizeSource(body.utm ?? null, body.referrer ?? null, site.domain);
+        const path = (body.path ?? "/").slice(0, 512);
+
+        // ---- visitor (first / last touch, direct never overwrites) ----
+        const { data: existingVisitor } = await supabaseAdmin
+          .from("visitors")
+          .select("id, last_source, first_source")
+          .eq("site_id", site.id)
+          .eq("anon_id", body.vid)
+          .maybeSingle();
+
+        let visitorId = existingVisitor?.id ?? null;
+        if (!visitorId) {
+          const { data: inserted } = await supabaseAdmin
+            .from("visitors")
+            .insert({
+              site_id: site.id,
+              anon_id: body.vid,
+              first_seen_at: nowIso,
+              last_seen_at: nowIso,
+              first_source: attribution.source,
+              first_medium: attribution.medium,
+              first_campaign: attribution.campaign,
+              first_term: attribution.term,
+              first_content: attribution.content,
+              first_referrer: body.referrer ?? null,
+              first_landing_path: path,
+              first_touch_at: nowIso,
+              last_source: attribution.source,
+              last_medium: attribution.medium,
+              last_campaign: attribution.campaign,
+              last_referrer: body.referrer ?? null,
+              last_landing_path: path,
+              last_touch_at: nowIso,
+              device: body.device ?? null,
+            })
+            .select("id")
+            .single();
+          visitorId = inserted?.id ?? null;
+        } else {
+          // Direct visits must never overwrite a known non-direct source.
+          const overwriteTouch =
+            !isDirectSource(attribution.source) || isDirectSource(existingVisitor?.last_source);
+          await supabaseAdmin
+            .from("visitors")
+            .update(
+              overwriteTouch
+                ? {
+                    last_seen_at: nowIso,
+                    last_source: attribution.source,
+                    last_medium: attribution.medium,
+                    last_campaign: attribution.campaign,
+                    last_term: attribution.term,
+                    last_content: attribution.content,
+                    last_referrer: body.referrer ?? null,
+                    last_landing_path: path,
+                    last_touch_at: nowIso,
+                  }
+                : { last_seen_at: nowIso },
+            )
+            .eq("id", visitorId);
+        }
+        if (!visitorId) return json({ error: "visitor failed" }, 500);
+
+        // ---- session ----
+        const { data: existingSession } = await supabaseAdmin
+          .from("sessions")
+          .select("id, view_count, started_at, last_activity_at")
+          .eq("site_id", site.id)
+          .eq("session_key", body.sid)
+          .maybeSingle();
+
+        let sessionId = existingSession?.id ?? null;
+        const stale =
+          existingSession &&
+          !!existingSession &&
+          Date.now() - new Date(existingSession.last_activity_at).getTime() > SESSION_WINDOW_MS;
+
+        if (!sessionId || stale) {
+          const { data: inserted } = await supabaseAdmin
+            .from("sessions")
+            .upsert(
+              {
+                site_id: site.id,
+                visitor_id: visitorId,
+                session_key: stale ? `${body.sid}-${Date.now()}` : body.sid,
+                started_at: nowIso,
+                last_activity_at: nowIso,
+                landing_path: path,
+                referrer: body.referrer ?? null,
+                source: attribution.source,
+                medium: attribution.medium,
+                campaign: attribution.campaign,
+                term: attribution.term,
+                content: attribution.content,
+                device: body.device ?? null,
+                view_count: body.type === "pageview" ? 1 : 0,
+              },
+              { onConflict: "site_id,session_key" },
+            )
+            .select("id")
+            .single();
+          sessionId = inserted?.id ?? null;
+        } else {
+          const started = new Date(existingSession!.started_at).getTime();
+          await supabaseAdmin
+            .from("sessions")
+            .update({
+              last_activity_at: nowIso,
+              view_count: existingSession!.view_count + (body.type === "pageview" ? 1 : 0),
+              duration_seconds: Math.max(0, Math.round((Date.now() - started) / 1000)),
+            })
+            .eq("id", sessionId);
+        }
+
+        // ---- identify (opaque external id only, never an email) ----
+        if (body.type === "identify" && body.externalId) {
+          await supabaseAdmin
+            .from("customers")
+            .upsert(
+              { site_id: site.id, external_id: body.externalId, visitor_id: visitorId },
+              { onConflict: "site_id,external_id", ignoreDuplicates: false },
+            );
+        }
+
+        // ---- append-only event with idempotency ----
+        const { error: eventError } = await supabaseAdmin.from("events").insert({
+          site_id: site.id,
+          visitor_id: visitorId,
+          session_id: sessionId,
+          type: body.type,
+          name: body.name ?? null,
+          path,
+          referrer: body.referrer ?? null,
+          props: (body.props ?? {}) as never,
+          idempotency_key: body.eid,
+          occurred_at: nowIso,
+        });
+        if (eventError && !eventError.message.includes("duplicate")) {
+          return json({ error: "event rejected" }, 500);
+        }
+
+        await supabaseAdmin.from("sites").update({ last_event_at: nowIso }).eq("id", site.id);
+        const { bumpUsage } = await import("@/lib/ingest.server");
+        await bumpUsage(supabaseAdmin, site.workspace_id, 1, 0);
+
+        return json({ ok: true });
+      },
+    },
+  },
+});
