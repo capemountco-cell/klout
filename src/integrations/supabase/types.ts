@@ -616,6 +616,81 @@ export type Database = {
           },
         ]
       }
+      shared_dashboards: {
+        Row: {
+          access_count: number
+          created_at: string
+          created_by: string | null
+          expires_at: string | null
+          from_at: string | null
+          id: string
+          last_accessed_at: string | null
+          metrics: string[]
+          range_id: string
+          range_kind: string
+          revoked_at: string | null
+          site_id: string
+          title: string | null
+          to_at: string | null
+          token_hash: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          access_count?: number
+          created_at?: string
+          created_by?: string | null
+          expires_at?: string | null
+          from_at?: string | null
+          id?: string
+          last_accessed_at?: string | null
+          metrics?: string[]
+          range_id?: string
+          range_kind?: string
+          revoked_at?: string | null
+          site_id: string
+          title?: string | null
+          to_at?: string | null
+          token_hash: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          access_count?: number
+          created_at?: string
+          created_by?: string | null
+          expires_at?: string | null
+          from_at?: string | null
+          id?: string
+          last_accessed_at?: string | null
+          metrics?: string[]
+          range_id?: string
+          range_kind?: string
+          revoked_at?: string | null
+          site_id?: string
+          title?: string | null
+          to_at?: string | null
+          token_hash?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shared_dashboards_site_id_fkey"
+            columns: ["site_id"]
+            isOneToOne: false
+            referencedRelation: "sites"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shared_dashboards_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       site_diagnostics: {
         Row: {
           checked_url: string | null
