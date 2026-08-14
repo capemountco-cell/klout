@@ -45,20 +45,12 @@ export type Touchpoint = {
 
 export type TracedPurchase = {
   id: string;
-  orderRef: string;
   amountMinor: number;
   currency: string;
   occurredAt: string;
   creditedTo: string;
   touchpoints: Touchpoint[];
 };
-
-/** Never expose a full external order id or any visitor identifier. */
-function maskRef(value: string): string {
-  const trimmed = value.trim();
-  if (trimmed.length <= 5) return `••••${trimmed.slice(-2)}`;
-  return `${trimmed.slice(0, 2)}••••${trimmed.slice(-3)}`;
-}
 
 function purchaseKey(
   p: PurchaseRow,
@@ -227,7 +219,6 @@ export async function traceAttribution(
 
     return {
       id: `${p.occurred_at}-${index}`,
-      orderRef: maskRef(p.visitor_id ? p.occurred_at : p.occurred_at),
       amountMinor: Number(p.amount_minor),
       currency: p.currency,
       occurredAt: p.occurred_at,
