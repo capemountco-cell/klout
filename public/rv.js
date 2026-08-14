@@ -99,6 +99,8 @@
   }
 
   function send(payload) {
+    // Never record shared read-only dashboards (their URL contains a secret token).
+    if (String(location.pathname || "").indexOf("/share/") === 0) return;
     payload.key = KEY;
     payload.vid = visitorId;
     payload.sid = sessionId();

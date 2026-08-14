@@ -5,6 +5,7 @@ import { AppShell } from "@/components/app-shell";
 import { Card } from "@/components/data-bits";
 import { LiveView } from "@/components/live-view";
 import { PortfolioView } from "@/components/portfolio-view";
+import { ShareButton } from "@/components/share-sheet";
 import { StatsOverview } from "@/components/stats-overview";
 import { pageTitle } from "@/lib/brand";
 import { useScope } from "@/lib/scope";
@@ -90,6 +91,12 @@ function StatsPage() {
           </button>
         ))}
       </div>
+
+      {!isPortfolio && scope.siteId ? (
+        <div className="mb-3 flex justify-end">
+          <ShareButton />
+        </div>
+      ) : null}
 
       {isPortfolio ? (
         <PortfolioView onOpenSite={() => setTab("overview")} openAdd={search.add ?? false} />
