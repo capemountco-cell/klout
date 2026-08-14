@@ -48,12 +48,16 @@ export const createSite = createServerFn({ method: "POST" })
 
     const publicKey = randomToken("rv");
     const secret = randomToken("rvs", 24);
-    await context.supabase.from("tracking_keys").insert({
+    // Tracking keys are ingestion credentials: writable only server-side,
+    // and only after the caller proved they can create the site above.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error: keyError } = await supabaseAdmin.from("tracking_keys").insert({
       site_id: site.id,
       public_key: publicKey,
       secret_hash: await sha256Hex(secret),
       secret_hint: `${secret.slice(0, 7)}…${secret.slice(-4)}`,
     });
+    if (keyError) throw new Error(keyError.message);
 
     // The secret is returned exactly once, at creation time.
     return { siteId: site.id, publicKey, secret };
@@ -103,7 +107,15 @@ export const rotateSecret = createServerFn({ method: "POST" })
     const { randomToken } = await import("./workspace.server");
     const { sha256Hex } = await import("./ingest.server");
     const secret = randomToken("rvs", 24);
-    const { error } = await context.supabase
+    // Confirm the caller can actually reach this site (RLS) before using admin.
+    const { data: allowed } = await context.supabase
+      .from("sites")
+      .select("id")
+      .eq("id", data.siteId)
+      .maybeSingle();
+    if (!allowed) throw new Error("Site not found");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin
       .from("tracking_keys")
       .update({
         secret_hash: await sha256Hex(secret),

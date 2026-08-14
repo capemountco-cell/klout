@@ -44,7 +44,7 @@ function Landing() {
 
         <div className="mt-7 flex gap-3">
           <Button asChild className="h-12 flex-1 text-base">
-            <Link to="/dashboard">Get started</Link>
+            <Link to="/onboarding">Get started</Link>
           </Button>
         </div>
 

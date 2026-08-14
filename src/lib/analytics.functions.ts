@@ -83,9 +83,6 @@ export const getGoals = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => scopeSchema.parse(input))
   .handler(async ({ data, context }) => {
-    const { data: goals } = await context.supabase
-      .from("goals")
-      .select("id, name, kind, site_id, value_minor, goal_rules(kind, operator, value)")
-      .in("site_id", data.siteIds);
-    return goals ?? [];
+    const a = await import("./analytics.server");
+    return a.runGoals(context.supabase, data);
   });
