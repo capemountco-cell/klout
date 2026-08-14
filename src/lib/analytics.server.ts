@@ -12,9 +12,12 @@ import {
   computeFunnel,
   conversionRate,
   deltaPct,
+  makeStepMatcher,
   revenuePerVisitor,
   type AttributionModel,
+  type StepOperator,
 } from "./metrics";
+
 
 type DB = SupabaseClient<Database>;
 
