@@ -166,7 +166,21 @@ export const Route = createFileRoute("/api/public/collect")({
 
         const origin = request.headers.get("origin");
 
+        const observedHost = originHost ?? hostnameOf(body.href);
+
         if (!hostAllowed(site.allowed_hosts ?? [], origin ?? body.href ?? null)) {
+          await logIngest(supabaseAdmin, {
+            siteId: site.id,
+            accepted: false,
+            status: 403,
+            isDiagnostic: diagnostic,
+            hostname: observedHost,
+            eventType: body.type,
+            path: body.path ?? null,
+            trackerVersion: version,
+            errorCategory: "domain_mismatch",
+            detail: `Allowed: ${(site.allowed_hosts ?? []).join(", ") || "(none configured)"}`,
+          });
           return json({ error: "host not allowed" }, 403);
         }
 
@@ -176,6 +190,27 @@ export const Route = createFileRoute("/api/public/collect")({
         const { browser, os } = parseUserAgent(request.headers.get("user-agent"));
         const country = countryFrom(request.headers);
         const viewport = body.viewport ?? null;
+
+        // ---- diagnostic ping ----------------------------------------------
+        // Validated by the exact same pipeline (schema, key, host, rate limit)
+        // then stopped here: no visitor, session, event, purchase or usage row
+        // is written, so production analytics can never see it.
+        if (diagnostic) {
+          await logIngest(supabaseAdmin, {
+            siteId: site.id,
+            accepted: true,
+            status: 200,
+            isDiagnostic: true,
+            hostname: observedHost,
+            eventType: body.type,
+            path,
+            trackerVersion: version,
+            detail: "Synthetic test event — excluded from all analytics.",
+          });
+          return json({ ok: true, diagnostic: true });
+        }
+
+
 
         // ---- visitor (first / last touch, direct never overwrites) ----
         const { data: existingVisitor } = await supabaseAdmin
