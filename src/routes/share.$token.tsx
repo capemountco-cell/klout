@@ -51,6 +51,7 @@ function SharePage() {
       return json.status === "ok" ? json : null;
     },
     staleTime: 30_000,
+    retry: false,
     refetchInterval: 60_000,
   });
 
