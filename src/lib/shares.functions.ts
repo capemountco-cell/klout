@@ -75,6 +75,9 @@ export const updateShareLink = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { sanitizeMetrics } = await import("./share-metrics");
+    type Patch = Parameters<
+      ReturnType<typeof context.supabase.from<"shared_dashboards">>["update"]
+    >[0];
     const patch: Record<string, unknown> = {};
     if (data.title !== undefined) patch["title"] = data.title;
     if (data.siteId !== undefined) {
@@ -101,7 +104,7 @@ export const updateShareLink = createServerFn({ method: "POST" })
 
     const { data: row, error } = await context.supabase
       .from("shared_dashboards")
-      .update(patch)
+      .update(patch as Patch)
       .eq("id", data.id)
       .select(SELECT)
       .single();
