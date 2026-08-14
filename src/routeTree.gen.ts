@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
 import { Route as AuthenticatedInsightsRouteImport } from './routes/_authenticated/insights'
+import { Route as AuthenticatedJourneysRouteImport } from './routes/_authenticated/journeys'
 import { Route as AuthenticatedLiveRouteImport } from './routes/_authenticated/live'
 import { Route as ApiPublicCollectRouteImport } from './routes/api/public/collect'
 import { Route as ApiPublicRevenueRouteImport } from './routes/api/public/revenue'
@@ -42,6 +43,11 @@ const AuthenticatedInsightsRoute = AuthenticatedInsightsRouteImport.update({
   path: '/insights',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedJourneysRoute = AuthenticatedJourneysRouteImport.update({
+  id: '/journeys',
+  path: '/journeys',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedLiveRoute = AuthenticatedLiveRouteImport.update({
   id: '/live',
   path: '/live',
@@ -63,6 +69,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/insights': typeof AuthenticatedInsightsRoute
+  '/journeys': typeof AuthenticatedJourneysRoute
   '/live': typeof AuthenticatedLiveRoute
   '/api/public/collect': typeof ApiPublicCollectRoute
   '/api/public/revenue': typeof ApiPublicRevenueRoute
@@ -72,6 +79,7 @@ export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/insights': typeof AuthenticatedInsightsRoute
+  '/journeys': typeof AuthenticatedJourneysRoute
   '/live': typeof AuthenticatedLiveRoute
   '/api/public/collect': typeof ApiPublicCollectRoute
   '/api/public/revenue': typeof ApiPublicRevenueRoute
@@ -83,6 +91,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/insights': typeof AuthenticatedInsightsRoute
+  '/_authenticated/journeys': typeof AuthenticatedJourneysRoute
   '/_authenticated/live': typeof AuthenticatedLiveRoute
   '/api/public/collect': typeof ApiPublicCollectRoute
   '/api/public/revenue': typeof ApiPublicRevenueRoute
@@ -94,6 +103,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/dashboard'
     | '/insights'
+    | '/journeys'
     | '/live'
     | '/api/public/collect'
     | '/api/public/revenue'
@@ -103,6 +113,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/dashboard'
     | '/insights'
+    | '/journeys'
     | '/live'
     | '/api/public/collect'
     | '/api/public/revenue'
@@ -113,6 +124,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/_authenticated/dashboard'
     | '/_authenticated/insights'
+    | '/_authenticated/journeys'
     | '/_authenticated/live'
     | '/api/public/collect'
     | '/api/public/revenue'
@@ -163,6 +175,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedInsightsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/journeys': {
+      id: '/_authenticated/journeys'
+      path: '/journeys'
+      fullPath: '/journeys'
+      preLoaderRoute: typeof AuthenticatedJourneysRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/live': {
       id: '/_authenticated/live'
       path: '/live'
@@ -190,12 +209,14 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
   AuthenticatedInsightsRoute: typeof AuthenticatedInsightsRoute
+  AuthenticatedJourneysRoute: typeof AuthenticatedJourneysRoute
   AuthenticatedLiveRoute: typeof AuthenticatedLiveRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
   AuthenticatedInsightsRoute: AuthenticatedInsightsRoute,
+  AuthenticatedJourneysRoute: AuthenticatedJourneysRoute,
   AuthenticatedLiveRoute: AuthenticatedLiveRoute,
 }
 
