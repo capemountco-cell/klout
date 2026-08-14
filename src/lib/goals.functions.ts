@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
+import { assertValidSteps, stepSchema } from "./funnel-steps";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 const ruleSchema = z.object({
@@ -53,26 +54,6 @@ export const deleteGoal = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { ok: true };
   });
-
-const stepSchema = z.object({
-  kind: z.enum(["path", "event"]).default("path"),
-  operator: z.enum(["equals", "contains", "starts_with", "regex"]).default("equals"),
-  value: z.string().trim().min(1).max(400),
-  label: z.string().trim().max(80).optional(),
-});
-
-/** Reject an unsafe regex before it can ever reach the funnel engine. */
-function assertValidSteps(steps: z.infer<typeof stepSchema>[]) {
-  steps.forEach((s, i) => {
-    if (s.operator !== "regex") return;
-    if (s.value.length > 200) throw new Error(`Step ${i + 1}: regex is too long.`);
-    try {
-      new RegExp(s.value);
-    } catch (error) {
-      throw new Error(`Step ${i + 1}: invalid regular expression — ${(error as Error).message}`);
-    }
-  });
-}
 
 export const createFunnel = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
