@@ -59,7 +59,9 @@ function DashboardPage() {
   return (
     <AppShell
       title="Revenue"
-      subtitle={scope.activeSites.map((s) => s.name).join(", ") || "No site selected"}
+      subtitle={scope.activeSite?.name ?? "No site selected"}
+      showAttribution
+      showPeriodNav
     >
       {isPending || !data ? (
         <Loading rows={4} />
