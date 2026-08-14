@@ -50,7 +50,7 @@ function JourneysPage() {
   });
 
   return (
-    <AppShell title="Journeys" subtitle="First touch to purchase, in order">
+    <AppShell title="Journeys" subtitle="First touch to purchase, in order" showAttribution>
       <AttributionNote className="mb-4" />
       <div className="mb-3 flex gap-1.5">
         {[

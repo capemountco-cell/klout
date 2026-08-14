@@ -362,13 +362,90 @@ export async function runFunnel(db: DB, funnelId: string, scope: Scope) {
     trails.set(e.visitor_id, trail);
   }
 
+  // Walk each visitor through the ordered steps so we can also report how long
+  // a completion takes and which devices / sources actually finish.
+  const entrants: string[] = [];
+  const completers: string[] = [];
+  const completionTimes: number[] = [];
+  for (const [visitorId, trail] of trails) {
+    const sorted = [...trail].sort((a, b) => a.at - b.at);
+    let cursor = 0;
+    let firstAt = 0;
+    let lastAt = 0;
+    let reached = 0;
+    for (const step of steps) {
+      let matchedAt = -1;
+      for (let i = cursor; i < sorted.length; i++) {
+        const hit = sorted[i]!;
+        if (step.matcher(hit.path, hit.event)) {
+          matchedAt = i;
+          break;
+        }
+      }
+      if (matchedAt === -1) break;
+      if (reached === 0) firstAt = sorted[matchedAt]!.at;
+      lastAt = sorted[matchedAt]!.at;
+      reached += 1;
+      cursor = matchedAt + 1;
+    }
+    if (reached > 0) entrants.push(visitorId);
+    if (reached === steps.length && steps.length > 0) {
+      completers.push(visitorId);
+      completionTimes.push(Math.max(0, Math.round((lastAt - firstAt) / 1000)));
+    }
+  }
+
+  const medianCompletionSeconds = median(completionTimes);
+
+  const { data: visitorRows } = await db
+    .from("visitors")
+    .select("id, device, last_source, first_source")
+    .in("id", entrants.slice(0, 1000));
+
+  const splitBy = (pick: (v: { device: string | null; source: string | null }) => string) => {
+    const enteredMap = new Map<string, number>();
+    const doneMap = new Map<string, number>();
+    const completerSet = new Set(completers);
+    for (const v of visitorRows ?? []) {
+      const key = pick({
+        device: v.device,
+        source:
+          scope.model === "first_touch"
+            ? (v.first_source ?? v.last_source)
+            : (v.last_source ?? v.first_source),
+      });
+      enteredMap.set(key, (enteredMap.get(key) ?? 0) + 1);
+      if (completerSet.has(v.id)) doneMap.set(key, (doneMap.get(key) ?? 0) + 1);
+    }
+    return Array.from(enteredMap.entries())
+      .map(([key, entered]) => ({
+        key,
+        entered,
+        completed: doneMap.get(key) ?? 0,
+        conversionRate: entered > 0 ? (doneMap.get(key) ?? 0) / entered : 0,
+      }))
+      .sort((a, b) => b.entered - a.entered)
+      .slice(0, 6);
+  };
+
   return {
     id: funnel.id,
     name: funnel.name,
     siteId: funnel.site_id,
     steps: computeFunnel(steps, Array.from(trails.values())),
+    medianCompletionSeconds,
+    byDevice: splitBy((v) => v.device || "(unknown)"),
+    bySource: splitBy((v) => v.source || "direct"),
   };
 }
+
+function median(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? Math.round((sorted[mid - 1]! + sorted[mid]!) / 2) : sorted[mid]!;
+}
+
 
 // ------------------------------------------------------------------ journeys
 
