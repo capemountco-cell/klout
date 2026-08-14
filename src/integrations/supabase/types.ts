@@ -876,6 +876,10 @@ export type Database = {
       }
       is_workspace_member: { Args: { _workspace_id: string }; Returns: boolean }
       is_workspace_writer: { Args: { _workspace_id: string }; Returns: boolean }
+      portfolio_daily: {
+        Args: { _from: string; _site_ids: string[]; _to: string }
+        Returns: Json
+      }
       portfolio_overview: { Args: { _site_ids: string[] }; Returns: Json }
       stats_breakdown: {
         Args: {

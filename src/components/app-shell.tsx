@@ -88,7 +88,7 @@ export function AppShell({
                 {scope.workspace.realWorkspaceName ?? scope.workspace.workspaceName}
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => navigate({ to: "/sites" })}>
+              <DropdownMenuItem onSelect={() => navigate({ to: "/stats", search: { scope: "portfolio" } })}>
                 <LayoutGrid className="size-4" /> Manage sites
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => navigate({ to: "/journeys" })}>

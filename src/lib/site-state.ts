@@ -5,6 +5,8 @@
  * tracker, is still collecting, or went silent is never shown as "inactive",
  * because missing data is not the same as zero traffic.
  */
+import { metricDef, metricValue, type MetricId, type Totals } from "./portfolio-metrics";
+
 export type TrackerHealth = "not_installed" | "collecting" | "disconnected" | "healthy";
 
 export type PerformanceState =
@@ -15,19 +17,12 @@ export type PerformanceState =
   | "inactive"
   | "normal";
 
-export type PortfolioMetric = "visitors" | "pageviews" | "revenue";
-
-export const PORTFOLIO_METRICS: { id: PortfolioMetric; label: string }[] = [
-  { id: "visitors", label: "Visitors" },
-  { id: "pageviews", label: "Pageviews" },
-  { id: "revenue", label: "Revenue" },
-];
-
 export type SiteStats = {
   siteId: string;
-  visitors30: number;
-  pageviews30: number;
-  revenueMinor30: number;
+  /** Last 30 days. */
+  current: Totals;
+  /** The 30 days before that. */
+  previous: Totals;
   liveVisitors: number;
   expectedLive: number;
   events30: number;
@@ -56,10 +51,8 @@ export function trackerHealth(
   return "healthy";
 }
 
-export function metricValue(stats: SiteStats, metric: PortfolioMetric): number {
-  if (metric === "pageviews") return stats.pageviews30;
-  if (metric === "revenue") return stats.revenueMinor30;
-  return stats.visitors30;
+export function siteMetricValue(stats: SiteStats, metric: MetricId): number {
+  return metricValue(stats.current, metric);
 }
 
 export function surgeRatio(stats: Pick<SiteStats, "liveVisitors" | "expectedLive">): number {
@@ -74,24 +67,27 @@ export function isSurging(stats: Pick<SiteStats, "liveVisitors" | "expectedLive"
   return stats.liveVisitors >= SURGE_MIN_LIVE && surgeRatio(stats) >= SURGE_MULTIPLIER;
 }
 
+export type Ranking = { rank: number; total: number; topDecile: boolean };
+
 /**
  * Rank across the whole portfolio (or the selected tag group), not just the
- * cards on screen. Rank 1 is best; sites with no value are unranked.
+ * cards on screen. Rank 1 is best; sites with no value are never top-decile.
  */
-export function rankPortfolio(
-  stats: SiteStats[],
-  metric: PortfolioMetric,
-): Map<string, { rank: number; total: number; topDecile: boolean }> {
+export function rankPortfolio(stats: SiteStats[], metric: MetricId): Map<string, Ranking> {
+  const lowerBetter = metric === "bounce";
   const total = stats.length;
-  const sorted = [...stats].sort((a, b) => metricValue(b, metric) - metricValue(a, metric));
+  const value = (s: SiteStats) => siteMetricValue(s, metric);
+  const sorted = [...stats].sort((a, b) =>
+    lowerBetter ? value(a) - value(b) : value(b) - value(a),
+  );
   const cutoff = Math.max(1, Math.ceil(total * 0.1));
-  const map = new Map<string, { rank: number; total: number; topDecile: boolean }>();
+  const map = new Map<string, Ranking>();
   sorted.forEach((s, i) => {
     const rank = i + 1;
     map.set(s.siteId, {
       rank,
       total,
-      topDecile: total >= 2 && rank <= cutoff && metricValue(s, metric) > 0,
+      topDecile: total >= 2 && rank <= cutoff && (lowerBetter ? s.current.sessions > 0 : value(s) > 0),
     });
   });
   return map;
@@ -109,8 +105,8 @@ export type SiteState = {
 export function classifySite(input: {
   stats: SiteStats;
   hasKey: boolean;
-  metric: PortfolioMetric;
-  ranking: { rank: number; total: number; topDecile: boolean } | undefined;
+  metric: MetricId;
+  ranking: Ranking | undefined;
   siteName: string;
   now?: number;
 }): SiteState {
@@ -118,7 +114,8 @@ export function classifySite(input: {
   const health = trackerHealth(stats, hasKey, input.now);
   const rank = ranking?.rank ?? 0;
   const total = ranking?.total ?? 0;
-  const rankText = rank > 0 ? ` Ranked ${rank} of ${total} by 30-day ${input.metric}.` : "";
+  const rankText =
+    rank > 0 ? ` Ranked ${rank} of ${total} by 30-day ${metricDef(input.metric).short}.` : "";
 
   if (health !== "healthy") {
     const label =
@@ -127,13 +124,7 @@ export function classifySite(input: {
         : health === "collecting"
           ? "still collecting first data"
           : "tracker disconnected — no events in 30 days";
-    return {
-      state: "tracker_issue",
-      health,
-      rank,
-      total,
-      statusText: `${siteName}: ${label}.`,
-    };
+    return { state: "tracker_issue", health, rank, total, statusText: `${siteName}: ${label}.` };
   }
 
   if (isViral(stats)) {
@@ -157,16 +148,10 @@ export function classifySite(input: {
   }
 
   if (ranking?.topDecile) {
-    return {
-      state: "top",
-      health,
-      rank,
-      total,
-      statusText: `${siteName}: top performer.${rankText}`,
-    };
+    return { state: "top", health, rank, total, statusText: `${siteName}: top performer.${rankText}` };
   }
 
-  if (stats.visitors30 === 0) {
+  if (stats.current.visitors === 0) {
     return {
       state: "inactive",
       health,
@@ -176,11 +161,5 @@ export function classifySite(input: {
     };
   }
 
-  return {
-    state: "normal",
-    health,
-    rank,
-    total,
-    statusText: `${siteName}: normal activity.${rankText}`,
-  };
+  return { state: "normal", health, rank, total, statusText: `${siteName}: normal activity.${rankText}` };
 }

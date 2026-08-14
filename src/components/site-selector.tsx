@@ -215,7 +215,7 @@ export function SiteSheet({
                 className="h-11"
                 onClick={() => {
                   onOpenChange(false);
-                  navigate({ to: "/sites" });
+                  navigate({ to: "/stats", search: { scope: "portfolio" } });
                 }}
               >
                 <Settings2 className="size-4" /> Manage
