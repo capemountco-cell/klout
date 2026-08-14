@@ -1,16 +1,18 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
 import { supabase } from "@/integrations/supabase/client";
+import { ensureSession } from "@/lib/device-session";
 import { ScopeProvider } from "@/lib/scope";
 import { getWorkspace } from "@/lib/workspace.functions";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
+  // No sign-in required: the browser session is created on the fly.
   beforeLoad: async () => {
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) throw redirect({ to: "/auth" });
+    await ensureSession();
+    const { data } = await supabase.auth.getUser();
     return { user: data.user };
   },
   component: AuthenticatedLayout,

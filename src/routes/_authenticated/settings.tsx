@@ -5,6 +5,7 @@ import { Copy, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { AccessCard } from "@/components/access-card";
 import { AppShell } from "@/components/app-shell";
 import { Card, SectionTitle } from "@/components/data-bits";
 import { Button } from "@/components/ui/button";
@@ -104,6 +105,8 @@ function SettingsPage() {
           </p>
         </Card>
       ) : null}
+
+      <AccessCard />
 
       <SectionTitle>Add a site</SectionTitle>
       <Card className="space-y-3">

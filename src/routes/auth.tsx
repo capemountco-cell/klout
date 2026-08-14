@@ -1,83 +1,62 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable";
 import { brand, pageTitle } from "@/lib/brand";
+import { PIN_LENGTH, handleToEmail, isValidHandle, isValidPin } from "@/lib/device-session";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
-      { title: pageTitle("Sign in") },
+      { title: pageTitle("Restore access") },
       {
         name: "description",
-        content: `Sign in to ${brand.name} to see which channels actually produced revenue.`,
+        content: `Restore an existing ${brand.name} workspace on this device with your handle and PIN.`,
       },
-      { property: "og:title", content: pageTitle("Sign in") },
-      { property: "og:description", content: "Revenue-first web analytics, built for your phone." },
+      { property: "og:title", content: pageTitle("Restore access") },
+      {
+        name: "og:description",
+        content: "No email, no password reset — just a handle and a 6-digit PIN.",
+      },
     ],
   }),
-  component: AuthPage,
+  component: RestorePage,
 });
 
-function AuthPage() {
+function RestorePage() {
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [handle, setHandle] = useState("");
+  const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
-
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      if (data.session) navigate({ to: "/dashboard", replace: true });
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_IN" && session) navigate({ to: "/dashboard", replace: true });
-    });
-    return () => sub.subscription.unsubscribe();
-  }, [navigate]);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!isValidHandle(handle)) {
+      toast.error("Handle must be at least 3 characters");
+      return;
+    }
+    if (!isValidPin(pin)) {
+      toast.error(`PIN must be ${PIN_LENGTH} digits`);
+      return;
+    }
     setBusy(true);
     try {
-      if (mode === "signup") {
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: { emailRedirectTo: window.location.origin },
-        });
-        if (error) throw error;
-        if (!data.session) {
-          setSent(true);
-          return;
-        }
-      } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
-      }
+      await supabase.auth.signOut();
+      const { error } = await supabase.auth.signInWithPassword({
+        email: handleToEmail(handle),
+        password: pin,
+      });
+      if (error) throw new Error("That handle and PIN don't match a workspace");
+      navigate({ to: "/dashboard", replace: true });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Something went wrong");
     } finally {
       setBusy(false);
     }
-  }
-
-  async function google() {
-    const result = await lovable.auth.signInWithOAuth("google", {
-      redirect_uri: window.location.origin,
-    });
-    if (result.error) {
-      toast.error("Google sign-in failed");
-      return;
-    }
-    if (result.redirected) return;
-    navigate({ to: "/dashboard", replace: true });
   }
 
   return (
@@ -87,71 +66,51 @@ function AuthPage() {
           <div className="mb-4 flex size-11 items-center justify-center rounded-2xl bg-primary text-lg font-semibold text-primary-foreground">
             {brand.mark}
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {mode === "signin" ? `Sign in to ${brand.name}` : `Create your ${brand.name} account`}
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">{brand.description}</p>
+          <h1 className="text-2xl font-semibold tracking-tight">Restore your workspace</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            Only needed if you already saved a handle and PIN on another device. Otherwise just
+            start using {brand.name} — no account required.
+          </p>
         </div>
 
-        {sent ? (
-          <div className="rounded-2xl border border-hairline bg-surface p-5 text-sm">
-            <p className="font-medium">Check your email</p>
-            <p className="mt-1 text-muted-foreground">
-              We sent a confirmation link to {email}. Open it to finish creating your account.
-            </p>
+        <form className="space-y-3" onSubmit={submit}>
+          <div className="space-y-1.5">
+            <Label htmlFor="handle">Handle</Label>
+            <Input
+              id="handle"
+              required
+              autoCapitalize="none"
+              autoComplete="username"
+              value={handle}
+              onChange={(e) => setHandle(e.target.value)}
+              className="h-11"
+            />
           </div>
-        ) : (
-          <>
-            <Button variant="outline" className="h-11 w-full" onClick={() => void google()}>
-              Continue with Google
-            </Button>
+          <div className="space-y-1.5">
+            <Label htmlFor="pin">{PIN_LENGTH}-digit PIN</Label>
+            <Input
+              id="pin"
+              type="password"
+              required
+              inputMode="numeric"
+              maxLength={PIN_LENGTH}
+              autoComplete="current-password"
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+              className="h-11 tracking-[0.4em]"
+            />
+          </div>
+          <Button type="submit" className="h-11 w-full" disabled={busy}>
+            {busy ? "Working…" : "Restore workspace"}
+          </Button>
+        </form>
 
-            <div className="my-5 flex items-center gap-3 text-[11px] uppercase tracking-widest text-muted-foreground">
-              <span className="h-px flex-1 bg-hairline" /> or <span className="h-px flex-1 bg-hairline" />
-            </div>
-
-            <form className="space-y-3" onSubmit={submit}>
-              <div className="space-y-1.5">
-                <Label htmlFor="email">Email</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  required
-                  autoComplete="email"
-                  inputMode="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="h-11"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="password">Password</Label>
-                <Input
-                  id="password"
-                  type="password"
-                  required
-                  minLength={8}
-                  autoComplete={mode === "signin" ? "current-password" : "new-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="h-11"
-                />
-              </div>
-              <Button type="submit" className="h-11 w-full" disabled={busy}>
-                {busy ? "Working…" : mode === "signin" ? "Sign in" : "Create account"}
-              </Button>
-            </form>
-
-            <button
-              className="mt-5 w-full text-center text-sm text-muted-foreground"
-              onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
-            >
-              {mode === "signin"
-                ? "No account yet? Create one"
-                : "Already have an account? Sign in"}
-            </button>
-          </>
-        )}
+        <button
+          className="mt-5 w-full text-center text-sm text-muted-foreground"
+          onClick={() => navigate({ to: "/dashboard" })}
+        >
+          Skip — continue on this device
+        </button>
       </div>
     </div>
   );
