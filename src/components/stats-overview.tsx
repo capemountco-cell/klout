@@ -279,11 +279,11 @@ function Segmented({
   );
 }
 
-/** Mobile-first ranked list: cards with an inline share bar, expandable. */
+/** Mobile-first ranked list: cards with an inline proportional grayscale bar. */
 function RankedCards({ title, rows }: { title: string; rows: BreakdownRow[] }) {
   const [expanded, setExpanded] = useState(false);
   const visible = expanded ? rows : rows.slice(0, 5);
-  const max = Math.max(...rows.map((r) => r.pageviews || r.visitors), 1);
+  const max = Math.max(...rows.map((r) => r.pageviews || r.sessions), 1);
 
   return (
     <>
@@ -294,28 +294,7 @@ function RankedCards({ title, rows }: { title: string; rows: BreakdownRow[] }) {
             Collecting data for this period.
           </p>
         ) : (
-          visible.map((row, i) => (
-            <div key={row.key} className={cn("relative px-4 py-3", i > 0 && "border-t border-hairline")}>
-              <div
-                className="absolute inset-y-0 left-0 bg-positive-soft"
-                style={{ width: `${((row.pageviews || row.visitors) / max) * 100}%` }}
-                aria-hidden
-              />
-              <div className="relative flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{row.key}</p>
-                  <p className="text-[11px] text-muted-foreground tabular-nums">
-                    {formatCount(row.visitors)} visitors
-                    {row.bounceRate > 0 ? ` · ${formatPct(row.bounceRate, 0)} bounce` : ""}
-                    {row.avgDuration > 0 ? ` · ${formatDuration(Math.round(row.avgDuration))}` : ""}
-                  </p>
-                </div>
-                <p className="shrink-0 text-sm font-semibold tabular-nums">
-                  {formatCount(row.pageviews || row.sessions)}
-                </p>
-              </div>
-            </div>
-          ))
+          visible.map((row, i) => <RankedRow key={row.key} row={row} index={i} max={max} />)
         )}
         {rows.length > 5 ? (
           <button
@@ -328,6 +307,77 @@ function RankedCards({ title, rows }: { title: string; rows: BreakdownRow[] }) {
         ) : null}
       </div>
     </>
+  );
+}
+
+function RankedRow({
+  row,
+  index,
+  max,
+}: {
+  row: BreakdownRow;
+  index: number;
+  max: number;
+}) {
+  const value = row.pageviews || row.sessions;
+  const widthPct = (value / max) * 100;
+  const variant = value > 3 ? "active" : value >= 1 ? "medium" : "inactive";
+
+  const label = row.key;
+  const supporting = `${formatCount(row.visitors)} visitors${
+    row.bounceRate > 0 ? ` · ${formatPct(row.bounceRate, 0)} bounce` : ""
+  }${row.avgDuration > 0 ? ` · ${formatDuration(Math.round(row.avgDuration))}` : ""}`;
+  const primaryValue = formatCount(value);
+
+  return (
+    <div
+      className={cn(
+        "relative px-4 py-3",
+        index > 0 && "border-t border-hairline",
+        variant === "inactive" && "bg-breakdown-inactive",
+      )}
+    >
+      <div
+        className={cn(
+          "absolute inset-y-0 left-0",
+          variant === "active" && "bg-breakdown-active",
+          variant === "medium" && "bg-breakdown-medium",
+        )}
+        style={{ width: `${widthPct}%` }}
+        aria-hidden
+      />
+
+      {/* Base text layer: dark text on white/gray backgrounds. */}
+      <div className="relative flex items-center justify-between gap-3 text-breakdown-medium-foreground">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium">{label}</p>
+          <p className="text-[11px] tabular-nums text-muted-foreground">{supporting}</p>
+        </div>
+        <p className="shrink-0 text-sm font-semibold tabular-nums">{primaryValue}</p>
+      </div>
+
+      {/* Inverted text layer clipped to the active bar so labels stay legible. */}
+      {variant === "active" && widthPct > 0 && (
+        <div
+          className="pointer-events-none absolute inset-y-0 left-0 z-10 overflow-hidden text-breakdown-active-foreground"
+          style={{ width: `${widthPct}%` }}
+          aria-hidden
+        >
+          <div
+            className="flex items-center justify-between gap-3 px-4 py-3"
+            style={{ width: `${100 / widthPct * 100}%` }}
+          >
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium">{label}</p>
+              <p className="text-[11px] tabular-nums text-breakdown-active-foreground/70">
+                {supporting}
+              </p>
+            </div>
+            <p className="shrink-0 text-sm font-semibold tabular-nums">{primaryValue}</p>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -30,6 +30,12 @@
   --color-surge-soft: var(--surge-soft);
   --color-viral: var(--viral);
   --color-viral-soft: var(--viral-soft);
+  --color-breakdown-active: var(--breakdown-active);
+  --color-breakdown-active-foreground: var(--breakdown-active-foreground);
+  --color-breakdown-medium: var(--breakdown-medium);
+  --color-breakdown-medium-foreground: var(--breakdown-medium-foreground);
+  --color-breakdown-inactive: var(--breakdown-inactive);
+  --color-breakdown-inactive-foreground: var(--breakdown-inactive-foreground);
   --color-surface: var(--surface);
   --color-hairline: var(--hairline);
 
@@ -91,6 +97,13 @@
   --positive-foreground: oklch(0.99 0 0);
   --positive-soft: oklch(0.955 0.03 152);
   --negative: oklch(0.55 0.19 25);
+  /* Breakdown volume fills: high-contrast grayscale, never semantic green. */
+  --breakdown-active: oklch(0.17 0.005 285);
+  --breakdown-active-foreground: oklch(0.99 0 0);
+  --breakdown-medium: oklch(0.68 0.02 285);
+  --breakdown-medium-foreground: oklch(0.17 0.005 285);
+  --breakdown-inactive: oklch(0.96 0.002 285);
+  --breakdown-inactive-foreground: oklch(0.17 0.005 285);
   /* Performance states: AA-contrast on light surfaces. */
   --surge: oklch(0.55 0.15 58);
   --surge-soft: oklch(0.955 0.04 68);
@@ -122,6 +135,16 @@
   --sidebar-border: oklch(0.915 0.003 285);
   --sidebar-ring: oklch(0.55 0.13 152);
 
+}
+
+.dark {
+  /* High-contrast grayscale equivalents on dark surfaces. */
+  --breakdown-active: oklch(0.99 0 0);
+  --breakdown-active-foreground: oklch(0.17 0.005 285);
+  --breakdown-medium: oklch(0.55 0.02 285);
+  --breakdown-medium-foreground: oklch(0.99 0 0);
+  --breakdown-inactive: oklch(0.2 0.005 285);
+  --breakdown-inactive-foreground: oklch(0.99 0 0);
 }
 
 @layer base {
