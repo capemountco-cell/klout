@@ -4,10 +4,10 @@
  * without touching feature code.
  */
 export const brand = {
-  /** Temporary working wordmark. Replace when permanent identity exists. */
-  name: "Revenue",
+  /** Product wordmark. */
+  name: "Evolve",
   /** Single-character mark used in avatars / dock. */
-  mark: "R",
+  mark: "E",
   tagline: "Revenue-first web analytics",
   description:
     "See what produced revenue, where revenue is leaking, and what to do next — on your phone.",
