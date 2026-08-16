@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { Button } from "@/components/ui/button";
+import logoAsset from "@/assets/evolve-logo.jpg.asset.json";
 import { brand } from "@/lib/brand";
 
 export const Route = createFileRoute("/")({
@@ -24,11 +25,12 @@ const POINTS = [
 function Landing() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background">
-      <header className="flex shrink-0 items-center justify-center gap-2 px-5 pb-2 pt-[calc(0.75rem+env(safe-area-inset-top))]">
-        <span className="flex size-8 items-center justify-center rounded-xl bg-primary text-sm font-semibold text-primary-foreground">
-          {brand.mark}
-        </span>
-        <span className="text-sm font-semibold tracking-tight">{brand.name}</span>
+      <header className="flex shrink-0 items-center justify-center px-5 pb-2 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+        <img
+          src={logoAsset.url}
+          alt={`${brand.name} logo`}
+          className="h-8 w-auto rounded-md"
+        />
       </header>
 
       <div className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col justify-center px-5 pb-[calc(1rem+env(safe-area-inset-bottom))]">
