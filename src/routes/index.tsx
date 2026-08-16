@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { Button } from "@/components/ui/button";
+import logoAsset from "@/assets/evolve-logo.jpg.asset.json";
 import { brand } from "@/lib/brand";
 
 export const Route = createFileRoute("/")({
