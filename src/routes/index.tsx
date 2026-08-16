@@ -25,7 +25,7 @@ const POINTS = [
 function Landing() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background">
-      <header className="flex shrink-0 items-center justify-center px-5 pb-2 pt-[calc(1.25rem+env(safe-area-inset-top))]">
+      <header className="flex shrink-0 items-center justify-center px-5 pb-2 pt-[calc(3rem+env(safe-area-inset-top))]">
         <img
           src={logoAsset.url}
           alt={`${brand.name} logo`}
