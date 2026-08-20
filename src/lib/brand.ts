@@ -5,9 +5,9 @@
  */
 export const brand = {
   /** Product wordmark. */
-  name: "Evolve",
+  name: "Klout",
   /** Single-character mark used in avatars / dock. */
-  mark: "E",
+  mark: "K",
   tagline: "Revenue-first web analytics",
   description:
     "See what produced revenue, where revenue is leaking, and what to do next — on your phone.",
