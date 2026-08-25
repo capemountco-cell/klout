@@ -193,6 +193,11 @@ function SettingsPage() {
                     <Copy className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
                     <span className="break-all">{`<script defer src="${origin}${brand.trackerFile}" data-key="${site.publicKey}"></script>`}</span>
                   </button>
+                  <p className="mt-1.5 text-[11px] text-muted-foreground">
+                    Paste it in the <code>&lt;head&gt;</code> of every page. Using a hash router
+                    (<code>/#/pricing</code>)? Add <code>data-hash="true"</code> so each screen is
+                    counted as its own page.
+                  </p>
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-[11px] text-muted-foreground">
