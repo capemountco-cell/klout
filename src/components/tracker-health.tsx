@@ -127,7 +127,12 @@ export function TrackerHealthCard({ siteId, readOnly }: { siteId: string; readOn
 
       {data ? (
         <>
-          <dl className="grid grid-cols-3 gap-2 text-[11px]">
+          <dl
+            className={cn(
+              "grid gap-2 text-[11px]",
+              data.botFilteredLast24h > 0 ? "grid-cols-4" : "grid-cols-3",
+            )}
+          >
             <div>
               <dt className="text-muted-foreground">Accepted 24h</dt>
               <dd className="font-semibold tabular-nums">{data.acceptedLast24h}</dd>
@@ -136,6 +141,12 @@ export function TrackerHealthCard({ siteId, readOnly }: { siteId: string; readOn
               <dt className="text-muted-foreground">Rejected 24h</dt>
               <dd className="font-semibold tabular-nums">{data.rejectedLast24h}</dd>
             </div>
+            {data.botFilteredLast24h > 0 ? (
+              <div>
+                <dt className="text-muted-foreground">Bots 24h</dt>
+                <dd className="font-semibold tabular-nums">{data.botFilteredLast24h}</dd>
+              </div>
+            ) : null}
             <div>
               <dt className="text-muted-foreground">Version</dt>
               <dd className="font-semibold tabular-nums">{data.trackerVersion ?? "—"}</dd>

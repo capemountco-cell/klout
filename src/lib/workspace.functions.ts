@@ -28,7 +28,7 @@ export const createSite = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { loadWorkspace, randomToken } = await import("./workspace.server");
-    const { sha256Hex } = await import("./ingest.server");
+    const { normalizeHost, sha256Hex } = await import("./ingest.server");
     const ws = await loadWorkspace(context.supabase, context.userId);
     const workspaceId = ws.realWorkspaceId ?? ws.workspaceId;
 
@@ -40,7 +40,10 @@ export const createSite = createServerFn({ method: "POST" })
         domain: data.domain || null,
         currency: data.currency.toUpperCase(),
         timezone: data.timezone,
-        allowed_hosts: data.domain ? [data.domain] : [],
+        // Store the registrable host so a site entered as www.example.com still
+        // accepts events from example.com (and every subdomain), which is by far
+        // the most common reason a fresh install looks like it is not tracking.
+        allowed_hosts: [normalizeHost(data.domain)].filter((h): h is string => Boolean(h)),
       })
       .select("id")
       .single();
@@ -79,6 +82,7 @@ export const updateSite = createServerFn({ method: "POST" })
       .parse(input),
   )
   .handler(async ({ data, context }) => {
+    const { normalizeHost } = await import("./ingest.server");
     const { error } = await context.supabase
       .from("sites")
       .update({
@@ -86,7 +90,13 @@ export const updateSite = createServerFn({ method: "POST" })
         domain: data.domain || null,
         currency: data.currency.toUpperCase(),
         timezone: data.timezone,
-        allowed_hosts: data.allowedHosts.filter(Boolean),
+        allowed_hosts: Array.from(
+          new Set(
+            data.allowedHosts
+              .map((host) => normalizeHost(host))
+              .filter((host): host is string => Boolean(host)),
+          ),
+        ),
       })
       .eq("id", data.siteId);
     if (error) throw new Error(error.message);

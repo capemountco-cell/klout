@@ -26,8 +26,13 @@ export function randomToken(prefix: string): string {
 
 /** Very small fixed-window limiter, per worker instance. Best-effort only. */
 const buckets = new Map<string, { count: number; resetAt: number }>();
+const MAX_BUCKETS = 5_000;
 export function rateLimit(key: string, limit: number, windowMs = 60_000): boolean {
   const now = Date.now();
+  // Long-lived workers would otherwise keep a bucket per key for ever.
+  if (buckets.size > MAX_BUCKETS) {
+    for (const [k, b] of buckets) if (b.resetAt < now) buckets.delete(k);
+  }
   const bucket = buckets.get(key);
   if (!bucket || bucket.resetAt < now) {
     buckets.set(key, { count: 1, resetAt: now + windowMs });
@@ -37,20 +42,57 @@ export function rateLimit(key: string, limit: number, windowMs = 60_000): boolea
   return bucket.count <= limit;
 }
 
-export function hostAllowed(allowed: string[], origin: string | null): boolean {
-  if (allowed.length === 0) return true; // not configured yet -> accept, surfaced in UI
-  if (!origin) return false;
+/**
+ * Reduce anything host-shaped — a full URL, an origin, a bare hostname, a
+ * pasted "https://example.com/" — to a comparable registrable host.
+ *
+ * `www.` is stripped deliberately: a site served on both the apex and the www
+ * hostname is one website, and treating them as different hosts is the single
+ * most common reason a correctly installed snippet gets rejected.
+ */
+export function normalizeHost(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const trimmed = value.trim().toLowerCase();
+  if (!trimmed) return null;
   let host: string;
   try {
-    host = new URL(origin).hostname.toLowerCase();
+    host = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`).hostname;
   } catch {
-    return false;
+    host = trimmed
+      .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
+      .replace(/[/?#].*$/, "")
+      .replace(/:\d+$/, "");
   }
+  host = host.replace(/\.$/, "").replace(/^www\./, "");
+  return host || null;
+}
+
+export function hostAllowed(allowed: string[], origin: string | null): boolean {
+  if (allowed.length === 0) return true; // not configured yet -> accept, surfaced in UI
+  const host = normalizeHost(origin);
+  if (!host) return false;
   return allowed.some((entry) => {
-    const a = entry.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
+    const a = normalizeHost(entry);
     if (!a) return false;
     return host === a || host.endsWith(`.${a}`);
   });
+}
+
+/**
+ * Traffic we must never count as a person: search crawlers, link unfurlers,
+ * uptime checkers, headless browsers and scripted HTTP clients.
+ *
+ * Bots do run JavaScript (Googlebot renders pages, previewers execute inline
+ * scripts), so without this filter a quiet site can show more "visitors" than
+ * it has readers, and every downstream rate — bounce, conversion, RPV — is
+ * computed against an inflated denominator.
+ */
+const BOT_UA =
+  /(bot\b|bot\/|[a-z]bot|robot|crawl|spider|scrap(?:er|y)|slurp|archiver|feedfetcher|mediapartners|facebookexternalhit|whatsapp|telegrambot|discordbot|slackbot|linkedinbot|twitterbot|embedly|quora link preview|skypeuripreview|redditbot|applebot|petalbot|yandex(?:bot|images|mobilebot|metrika)|baiduspider|duckduckbot|semrush|ahrefs|mj12|dotbot|serpstat|screaming frog|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot|statuscake|site24x7|checkly|headlesschrome|phantomjs|puppeteer|playwright|selenium|cypress|python-requests|aiohttp|curl\/|wget|axios\/|node-fetch|undici|okhttp|java\/|go-http-client|libwww-perl|httpclient|postmanruntime|insomnia|prerender|prtg|newrelicpinger|datadog)/i;
+
+export function isBotUserAgent(ua: string | null | undefined): boolean {
+  if (!ua) return false; // every real browser sends one; absence alone is not proof
+  return BOT_UA.test(ua);
 }
 
 export function normalizeSource(
@@ -75,14 +117,14 @@ export function normalizeSource(
       content: utm?.content?.trim() || null,
     };
   }
-  if (referrer) {
-    try {
-      const host = new URL(referrer).hostname.replace(/^www\./, "");
-      if (!selfHost || !host.endsWith(selfHost.replace(/^www\./, ""))) {
-        return { source: host, medium: "referral", campaign: null, term: null, content: null };
-      }
-    } catch {
-      /* ignore malformed referrer */
+  const host = normalizeHost(referrer);
+  if (host) {
+    const self = normalizeHost(selfHost);
+    // Match on a label boundary: a bare `endsWith` makes `notexample.com` look
+    // like a self-referral from `example.com` and silently reports it direct.
+    const isSelf = Boolean(self) && (host === self || host.endsWith(`.${self}`));
+    if (!isSelf) {
+      return { source: host, medium: "referral", campaign: null, term: null, content: null };
     }
   }
   return { source: "direct", medium: "none", campaign: null, term: null, content: null };

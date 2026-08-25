@@ -95,7 +95,11 @@ export async function loadTrackerHealth(db: DB, siteId: string) {
 
   const rows = recent.data ?? [];
   const acceptedLast24h = rows.filter((r) => r.accepted).length;
-  const rejectedRows = rows.filter((r) => !r.accepted);
+  // Filtered bots are logged so the debugger can explain them, but they are a
+  // deliberate exclusion rather than a broken install, so they must never push
+  // a healthy site into "needs attention".
+  const botFilteredLast24h = rows.filter((r) => r.error_category === "bot_filtered").length;
+  const rejectedRows = rows.filter((r) => !r.accepted && r.error_category !== "bot_filtered");
   const rejectedLast24h = rejectedRows.length;
 
   const tally = new Map<string, number>();
@@ -125,6 +129,7 @@ export async function loadTrackerHealth(db: DB, siteId: string) {
     lastEventAt: site.last_event_at,
     acceptedLast24h,
     rejectedLast24h,
+    botFilteredLast24h,
     topRejection,
     diagnostic: diagnostic
       ? {
@@ -157,6 +162,7 @@ export async function loadTrackerHealth(db: DB, siteId: string) {
     lastPath: lastAccepted.data?.path ?? null,
     acceptedLast24h,
     rejectedLast24h,
+    botFilteredLast24h,
     rejectionBreakdown: Array.from(tally.entries())
       .map(([category, count]) => ({
         category: category as ErrorCategory,

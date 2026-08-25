@@ -1,5 +1,5 @@
 /**
- * Lightweight first-party analytics tracker (v2).
+ * Lightweight first-party analytics tracker (v3).
  *
  * <script defer src="https://your-app/rv.js" data-key="pk_xxx"></script>
  *
@@ -17,14 +17,28 @@
   var KEY = script.getAttribute("data-key");
   if (!KEY) return;
 
+  var VERSION = "3";
+
+  // Hash routers (`/#/pricing`) keep one pathname for every screen, so their
+  // routes are invisible unless the hash is part of the page identity. Opt in
+  // with data-hash="true"; by default a `#section` anchor must not split one
+  // page into many rows.
+  var HASH_MODE = script.getAttribute("data-hash") === "true";
+
+  var SELF_ORIGIN = "";
+  try {
+    SELF_ORIGIN = new URL(script.src).origin;
+  } catch (e) {
+    /* inline or blob script: fall back to the current origin */
+  }
+
   var ENDPOINT =
     script.getAttribute("data-endpoint") ||
-    new URL(script.src).origin + "/api/public/collect";
+    (SELF_ORIGIN || location.origin) + "/api/public/collect";
 
+  var dntSignal = navigator.doNotTrack || window.doNotTrack || navigator.msDoNotTrack;
   var dnt =
-    navigator.doNotTrack === "1" ||
-    window.doNotTrack === "1" ||
-    navigator.globalPrivacyControl === true;
+    dntSignal === "1" || dntSignal === "yes" || navigator.globalPrivacyControl === true;
   if (dnt && script.getAttribute("data-respect-dnt") !== "false") return;
 
   var VID = "rv.vid." + KEY;
@@ -32,34 +46,51 @@
   var SID_TS = "rv.sid.ts." + KEY;
   var SEEN = "rv.seen." + KEY;
   var SESSION_MS = 30 * 60 * 1000;
+  var HEARTBEAT_MS = 60 * 1000;
 
   function uid() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
     return "x" + Math.random().toString(36).slice(2) + Date.now().toString(36);
   }
 
+  /**
+   * localStorage can throw or silently no-op (private modes, embedded
+   * webviews, "block third-party data" settings). Without a fallback every
+   * read returned null, so each event minted a fresh visitor *and* session id
+   * and one reader showed up as a crowd. The memory mirror keeps ids stable
+   * for at least the lifetime of the page.
+   */
+  var memory = {};
   function store(k, v) {
+    memory[k] = v;
     try {
       localStorage.setItem(k, v);
     } catch (e) {
-      /* storage blocked: fall back to per-pageview ids */
+      /* memory mirror already holds it */
     }
   }
   function read(k) {
     try {
-      return localStorage.getItem(k);
+      var value = localStorage.getItem(k);
+      if (value !== null) return value;
     } catch (e) {
-      return null;
+      /* fall through to the memory mirror */
     }
+    return Object.prototype.hasOwnProperty.call(memory, k) ? memory[k] : null;
   }
 
   var visitorId = read(VID);
-  var returning = !!visitorId && read(SEEN) === "1";
+  var lastSeen = parseInt(read(SEEN) || "0", 10);
+  // A visitor is "returning" only when their previous visit ended before the
+  // session window closed. Flagging anyone with a stored id made the second
+  // page of a first visit look like a return, which inflated Returning and
+  // hollowed out New in every visitor-type breakdown.
+  var returning = !!visitorId && !!lastSeen && Date.now() - lastSeen > SESSION_MS;
   if (!visitorId) {
     visitorId = uid();
     store(VID, visitorId);
   }
-  store(SEEN, "1");
+  store(SEEN, String(Date.now()));
 
   function sessionId() {
     var now = Date.now();
@@ -98,14 +129,53 @@
     return "xl (1440+)";
   }
 
-  function send(payload) {
-    // Never record shared read-only dashboards (their URL contains a secret token).
-    if (String(location.pathname || "").indexOf("/share/") === 0) return;
+  function currentPath() {
+    return (location.pathname || "/") + (HASH_MODE ? location.hash : "");
+  }
+
+  // Shared read-only dashboards carry a secret in the URL, so the app never
+  // records them. Scoped to our own origin: a customer site is free to have
+  // its own /share/ pages and must still be tracked.
+  function suppressed() {
+    if (SELF_ORIGIN && location.origin !== SELF_ORIGIN) return false;
+    return String(location.pathname || "").indexOf("/share/") === 0;
+  }
+
+  function post(body) {
+    // sendBeacon reports failure by returning false — a full queue, a payload
+    // over the browser limit, a blocked request. Ignoring that return value
+    // dropped those events outright instead of retrying over fetch.
+    try {
+      if (navigator.sendBeacon) {
+        var blob = new Blob([body], { type: "application/json" });
+        if (navigator.sendBeacon(ENDPOINT, blob)) return;
+      }
+    } catch (e) {
+      /* fall through to fetch */
+    }
+    try {
+      fetch(ENDPOINT, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: body,
+        keepalive: true,
+        mode: "cors",
+      }).catch(function () {});
+    } catch (e) {
+      /* nothing else to try */
+    }
+  }
+
+  function send(payload, path) {
+    if (suppressed()) return;
     payload.key = KEY;
+    payload.v = VERSION;
     payload.vid = visitorId;
     payload.sid = sessionId();
     payload.href = location.origin + location.pathname;
-    payload.path = location.pathname || "/";
+    // `path` is passed explicitly when an event belongs to a page the visitor
+    // has already navigated away from (engagement, vitals on SPA transitions).
+    payload.path = path || currentPath();
     payload.referrer = document.referrer || null;
     payload.utm = utms();
     payload.device = device();
@@ -114,22 +184,7 @@
     payload.title = (document.title || "").slice(0, 200);
     payload.returning = returning;
     payload.eid = uid();
-    var body = JSON.stringify(payload);
-    try {
-      if (navigator.sendBeacon) {
-        navigator.sendBeacon(ENDPOINT, new Blob([body], { type: "application/json" }));
-        return;
-      }
-    } catch (e) {
-      /* fall through to fetch */
-    }
-    fetch(ENDPOINT, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: body,
-      keepalive: true,
-      mode: "cors",
-    }).catch(function () {});
+    post(JSON.stringify(payload));
   }
 
   // ------------------------------------------------------------ engagement
@@ -140,25 +195,32 @@
   function accumulate() {
     if (visibleSince) {
       engaged += Math.round((Date.now() - visibleSince) / 1000);
-      visibleSince = 0;
+      // Keep the clock running when the page is still on screen. Zeroing it
+      // here without restarting meant the first flush stopped engagement
+      // accounting for the rest of the page's life.
+      visibleSince = document.visibilityState === "visible" ? Date.now() : 0;
     }
   }
 
-  function flushEngagement() {
+  function flushEngagement(path) {
     accumulate();
     var delta = engaged - reported;
     if (delta < 3) return;
     reported = engaged;
-    send({ type: "engagement", duration: delta });
+    send({ type: "engagement", duration: delta }, path);
   }
 
   // ------------------------------------------------------------- pageviews
   var lastPath = null;
+  var lastViewPath = null;
   function pageview() {
-    var path = location.pathname + location.search;
+    var path = location.pathname + location.search + (HASH_MODE ? location.hash : "");
     if (path === lastPath) return; // SPA guard: no duplicate views
-    if (lastPath !== null) flushEngagement(); // close out the previous page
+    // Close out the previous page *against that page*, before the new one
+    // takes over — otherwise its reading time was credited to the next route.
+    if (lastPath !== null) flushEngagement(lastViewPath);
     lastPath = path;
+    lastViewPath = currentPath();
     send({ type: "pageview" });
   }
 
@@ -258,20 +320,27 @@
     };
   });
   window.addEventListener("popstate", pageview);
+  window.addEventListener("hashchange", pageview);
   window.addEventListener("rv:locationchange", pageview);
 
   document.addEventListener("visibilitychange", function () {
     if (document.visibilityState === "visible") {
       visibleSince = Date.now();
     } else {
-      flushEngagement();
+      flushEngagement(lastViewPath);
       flushVitals();
     }
   });
   window.addEventListener("pagehide", function () {
-    flushEngagement();
+    flushEngagement(lastViewPath);
     flushVitals();
   });
+
+  // A single long-lived page used to report no time at all unless the visitor
+  // switched tabs, leaving session duration frozen at its opening value.
+  setInterval(function () {
+    if (document.visibilityState === "visible") flushEngagement(lastViewPath);
+  }, HEARTBEAT_MS);
 
   pageview();
 })();

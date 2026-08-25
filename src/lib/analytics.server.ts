@@ -29,6 +29,30 @@ export type Scope = {
 };
 
 const MAX_ROWS = 8000;
+/**
+ * PostgREST caps a single response (Supabase's `db-max-rows`), so a bare
+ * `.limit(8000)` quietly came back with far fewer rows on busy sites and every
+ * revenue total, visitor count and rate was computed from that slice. Reading
+ * in explicit ranges is the only way to know we actually have the window.
+ */
+const PAGE_SIZE = 1000;
+
+async function fetchAllRows<T>(
+  build: () => {
+    range: (from: number, to: number) => PromiseLike<{ data: T[] | null }>;
+  },
+  max = MAX_ROWS,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let offset = 0; offset < max; offset += PAGE_SIZE) {
+    const size = Math.min(PAGE_SIZE, max - offset);
+    const { data } = await build().range(offset, offset + size - 1);
+    const page = data ?? [];
+    rows.push(...page);
+    if (page.length < size) break;
+  }
+  return rows;
+}
 
 export type PurchaseRow = {
   amount_minor: number;
@@ -73,31 +97,35 @@ export function attributedCampaign(p: PurchaseRow, model: AttributionModel): str
 }
 
 export async function fetchPurchases(db: DB, scope: Scope): Promise<PurchaseRow[]> {
-  const { data } = await db
-    .from("purchases")
-    .select(
-      "amount_minor, currency, occurred_at, site_id, customer_id, visitor_id, landing_path, first_source, first_medium, first_campaign, last_source, last_medium, last_campaign",
-    )
-    .in("site_id", scope.siteIds)
-    .gte("occurred_at", scope.from)
-    .lte("occurred_at", scope.to)
-    .order("occurred_at", { ascending: false })
-    .limit(MAX_ROWS);
-  return (data ?? []) as PurchaseRow[];
+  return fetchAllRows<PurchaseRow>(() =>
+    db
+      .from("purchases")
+      .select(
+        "amount_minor, currency, occurred_at, site_id, customer_id, visitor_id, landing_path, first_source, first_medium, first_campaign, last_source, last_medium, last_campaign",
+      )
+      .in("site_id", scope.siteIds)
+      .gte("occurred_at", scope.from)
+      .lte("occurred_at", scope.to)
+      // `id` breaks ties: rows sharing a timestamp can otherwise land in two
+      // pages or none at all, double-counting or losing revenue.
+      .order("occurred_at", { ascending: false })
+      .order("id", { ascending: false }),
+  );
 }
 
 export async function fetchSessions(db: DB, scope: Scope): Promise<SessionRow[]> {
-  const { data } = await db
-    .from("sessions")
-    .select(
-      "id, site_id, visitor_id, started_at, landing_path, source, medium, campaign, referrer, country, device, view_count, duration_seconds",
-    )
-    .in("site_id", scope.siteIds)
-    .gte("started_at", scope.from)
-    .lte("started_at", scope.to)
-    .order("started_at", { ascending: false })
-    .limit(MAX_ROWS);
-  return (data ?? []) as SessionRow[];
+  return fetchAllRows<SessionRow>(() =>
+    db
+      .from("sessions")
+      .select(
+        "id, site_id, visitor_id, started_at, landing_path, source, medium, campaign, referrer, country, device, view_count, duration_seconds",
+      )
+      .in("site_id", scope.siteIds)
+      .gte("started_at", scope.from)
+      .lte("started_at", scope.to)
+      .order("started_at", { ascending: false })
+      .order("id", { ascending: false }),
+  );
 }
 
 export type Summary = {

@@ -23,6 +23,7 @@ export const ERROR_CATEGORIES = [
   "unsupported_event_type",
   "server_error",
   "blocked",
+  "bot_filtered",
 ] as const;
 
 export type ErrorCategory = (typeof ERROR_CATEGORIES)[number];
@@ -37,6 +38,7 @@ export const ERROR_LABELS: Record<ErrorCategory, string> = {
   unsupported_event_type: "Unsupported event type",
   server_error: "Ingestion/server error",
   blocked: "Suspected CSP, CORS or network blockage",
+  bot_filtered: "Filtered bot traffic",
 };
 
 export const ERROR_FIXES: Record<ErrorCategory, string> = {
@@ -56,6 +58,8 @@ export const ERROR_FIXES: Record<ErrorCategory, string> = {
   server_error: "Ingestion failed on our side. Retry, and if it persists send a test event.",
   blocked:
     "The browser never reached the collector. Check your Content-Security-Policy `connect-src`, ad blockers, and that the script URL is same-origin or CORS-allowed.",
+  bot_filtered:
+    "Crawlers, link previewers, uptime checks and headless browsers ran your snippet. They are deliberately excluded so visitors, bounce rate and conversion stay honest. Nothing to fix.",
 };
 
 /** Keep only characters that can never carry a secret or personal detail. */
@@ -125,6 +129,8 @@ export type HealthInput = {
   lastEventAt: string | null;
   acceptedLast24h: number;
   rejectedLast24h: number;
+  /** Automated traffic dropped on purpose. Never a fault of the install. */
+  botFilteredLast24h?: number;
   topRejection: ErrorCategory | null;
   diagnostic: {
     lastCheckAt: string | null;
@@ -151,8 +157,22 @@ export function classifyTracker(input: HealthInput): HealthVerdict {
   const now = input.now ?? Date.now();
   const diag = input.diagnostic;
 
+  const botFiltered = input.botFilteredLast24h ?? 0;
+
   if (!input.everReceived && input.rejectedLast24h === 0) {
     const checkedAndMissing = diag?.lastCheckAt && !diag.scriptFound;
+    // Bot traffic proves the snippet runs, so this is a live install with no
+    // human visitors yet — not a missing one.
+    if (botFiltered > 0 && !checkedAndMissing) {
+      return {
+        status: "quiet",
+        explanation: `The snippet is running — ${botFiltered.toLocaleString()} automated request${botFiltered === 1 ? "" : "s"} reached us in the last 24 hours — but no human visitors have been recorded yet.`,
+        nextSteps: [
+          "Open the page yourself and refresh Tracker health to confirm a real visit lands.",
+          "Bot traffic is filtered on purpose, so it never appears in your analytics.",
+        ],
+      };
+    }
     return {
       status: "not_installed",
       explanation: checkedAndMissing
