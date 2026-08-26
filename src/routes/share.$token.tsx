@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 
-import { Card, Loading, MetricTile } from "@/components/data-bits";
-import { formatCount, formatMoney, formatPct } from "@/lib/metrics";
+import { Card, Loading } from "@/components/data-bits";
+import { TrendChart } from "@/components/trend-chart";
+import { formatMetric, type MetricFormat } from "@/lib/dashboard-metrics";
 import { metricLabel, rangeLabel, type ShareMetric } from "@/lib/share-metrics";
 
 export const Route = createFileRoute("/share/$token")({
@@ -36,6 +36,19 @@ type Payload = {
   trend: { bucket: string; value: number }[];
 };
 
+/** How a shared metric should be rendered. Mirrors the owner's dashboard. */
+function metricFormat(metric: ShareMetric): MetricFormat {
+  switch (metric) {
+    case "revenue":
+    case "rpv":
+      return "money";
+    case "conversion_rate":
+      return "percent";
+    default:
+      return "count";
+  }
+}
+
 function SharePage() {
   const { token } = Route.useParams();
 
@@ -55,100 +68,84 @@ function SharePage() {
     refetchInterval: 60_000,
   });
 
+  const shown = data?.metrics.filter((m) => m !== "trend") ?? [];
+
   return (
     <div className="min-h-dvh bg-background">
-      <main className="mx-auto w-full max-w-md px-4 pb-10 pt-[calc(1.5rem+env(safe-area-inset-top))]">
+      <main className="mx-auto w-full max-w-3xl px-4 pb-12 pt-[calc(1.5rem+env(safe-area-inset-top))] lg:max-w-[1200px] lg:px-8">
         {isPending ? (
           <Loading rows={4} />
         ) : !data ? (
           <Card>
-            <h1 className="text-base font-semibold">This shared dashboard is no longer available.</h1>
+            <h1 className="text-base font-semibold">
+              This shared dashboard is no longer available.
+            </h1>
           </Card>
         ) : (
           <>
-            <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
-              {data.siteLabel}
-            </p>
-            <h1 className="mt-1 text-[22px] font-semibold leading-tight tracking-tight">
-              {data.title}
-            </h1>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {rangeLabel(data.rangeKind, data.rangeId, data.from, data.to)} · updated{" "}
-              {new Date(data.updatedAt).toLocaleTimeString()}
-              {data.expiresAt
-                ? ` · expires ${new Date(data.expiresAt).toLocaleDateString()}`
-                : ""}
-            </p>
+            <header className="mb-4">
+              <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                {data.siteLabel}
+              </p>
+              <h1 className="mt-1 text-[26px] font-semibold leading-tight tracking-tight">
+                {data.title}
+              </h1>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {rangeLabel(data.rangeKind, data.rangeId, data.from, data.to)} · updated{" "}
+                {new Date(data.updatedAt).toLocaleTimeString()}
+                {data.expiresAt
+                  ? ` · expires ${new Date(data.expiresAt).toLocaleDateString()}`
+                  : ""}
+              </p>
+            </header>
 
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              {data.metrics
-                .filter((m) => m !== "trend")
-                .map((m) => (
-                  <MetricTile key={m} label={metricLabel(m)} value={renderValue(m, data)} />
+            {/* The owner's strip with the columns they withheld removed --
+                same cells, same type, just fewer of them. Nothing is
+                selectable here: a shared view carries one series, so a
+                clickable metric would promise a chart it cannot draw. */}
+            {shown.length > 0 ? (
+              <div
+                className="grid gap-px overflow-hidden rounded-2xl border border-hairline bg-hairline"
+                style={{
+                  gridTemplateColumns: `repeat(auto-fit, minmax(${shown.length > 2 ? "160px" : "220px"}, 1fr))`,
+                }}
+              >
+                {shown.map((m) => (
+                  <div
+                    key={m}
+                    className="flex min-h-[92px] flex-col justify-center gap-1 bg-surface px-4 py-3"
+                  >
+                    <span className="text-[11px] font-medium uppercase tracking-[0.1em] text-muted-foreground">
+                      {metricLabel(m)}
+                    </span>
+                    <span className="text-[22px] font-semibold leading-7 tracking-tight tabular-nums">
+                      {formatMetric(data.values[m] ?? 0, metricFormat(m), data.currency, {
+                        compact: true,
+                      })}
+                    </span>
+                  </div>
                 ))}
-            </div>
+              </div>
+            ) : null}
 
             {data.metrics.includes("trend") ? (
-              <Card className="mt-3 px-2 pb-2 pt-4">
-                <div className="h-40 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={data.trend} margin={{ left: 8, right: 8, top: 4, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="shareTrend" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="var(--color-positive)" stopOpacity={0.35} />
-                          <stop offset="100%" stopColor="var(--color-positive)" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <XAxis
-                        dataKey="bucket"
-                        tickFormatter={(v: string) =>
-                          new Date(v).toLocaleDateString(undefined, {
-                            month: "numeric",
-                            day: "numeric",
-                          })
-                        }
-                        tickLine={false}
-                        axisLine={false}
-                        minTickGap={28}
-                        tick={{ fontSize: 10, fill: "var(--color-muted-foreground)" }}
-                      />
-                      <Tooltip
-                        contentStyle={{
-                          borderRadius: 12,
-                          border: "1px solid var(--color-hairline)",
-                          fontSize: 12,
-                        }}
-                        labelFormatter={(v: string) => new Date(v).toLocaleString()}
-                        formatter={(value: number) => [formatCount(value), "Visitors"]}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="value"
-                        stroke="var(--color-positive)"
-                        strokeWidth={2}
-                        fill="url(#shareTrend)"
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
+              <div className="mt-3 rounded-2xl border border-hairline bg-surface p-4">
+                <div className="mb-1 flex items-baseline gap-2">
+                  <h2 className="text-[13px] font-semibold tracking-tight">Visitors</h2>
+                  <span className="text-[11px] text-muted-foreground">over the shared period</span>
                 </div>
-              </Card>
+                <TrendChart
+                  data={data.trend}
+                  label="Visitors"
+                  format="count"
+                  currency={data.currency}
+                  height={260}
+                />
+              </div>
             ) : null}
           </>
         )}
       </main>
     </div>
   );
-}
-
-function renderValue(metric: ShareMetric, data: Payload): string {
-  const value = data.values[metric] ?? 0;
-  switch (metric) {
-    case "revenue":
-    case "rpv":
-      return formatMoney(value, data.currency);
-    case "conversion_rate":
-      return formatPct(value, 2);
-    default:
-      return formatCount(value);
-  }
 }

@@ -2,23 +2,20 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
-import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 
 import { AppShell } from "@/components/app-shell";
 import { AttributionNote } from "@/components/attribution";
 import { ExplainButton } from "@/components/attribution-trace";
-import { BreakdownList, Card, Loading, MetricTile, SectionTitle } from "@/components/data-bits";
+import { Loading } from "@/components/data-bits";
+import { DimensionCard } from "@/components/dimension-card";
+import { MetricStrip } from "@/components/metric-strip";
 import { ShareButton } from "@/components/share-sheet";
+import { TrendChart } from "@/components/trend-chart";
 import { pageTitle } from "@/lib/brand";
 import { getDashboard } from "@/lib/analytics.functions";
-import {
-  formatCount,
-  formatDuration,
-  formatMoney,
-  formatPct,
-} from "@/lib/metrics";
+import { DASHBOARD_METRICS, metricById, type MetricId } from "@/lib/dashboard-metrics";
+import { formatCount, formatDuration, formatPct } from "@/lib/metrics";
 import { scopeKey, useScope } from "@/lib/scope";
-import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   head: () => ({
@@ -32,19 +29,21 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
   component: DashboardPage,
 });
 
-const TABS = [
-  { id: "sources", label: "Sources" },
-  { id: "campaigns", label: "Campaigns" },
-  { id: "landings", label: "Landing pages" },
-  { id: "referrers", label: "Referrers" },
-  { id: "countries", label: "Countries" },
-  { id: "devices", label: "Devices" },
+/** The six breakdowns, and which of them support an attribution trace. */
+const DIMENSIONS = [
+  { id: "sources", title: "Sources", explain: "source" },
+  { id: "campaigns", title: "Campaigns", explain: "campaign" },
+  { id: "landings", title: "Landing pages", explain: "landing" },
+  { id: "referrers", title: "Referrers", explain: null },
+  { id: "countries", title: "Countries", explain: null },
+  { id: "devices", title: "Devices", explain: null },
 ] as const;
 
 function DashboardPage() {
   const scope = useScope();
   const fetchDashboard = useServerFn(getDashboard);
-  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("sources");
+  const [metric, setMetric] = useState<MetricId>("revenue");
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   const { data, isPending } = useQuery({
     queryKey: ["dashboard", ...scopeKey(scope)],
@@ -69,124 +68,78 @@ function DashboardPage() {
         <Loading rows={4} />
       ) : (
         <>
-          <MetricTile
-            label="Revenue"
-            value={formatMoney(data.summary.revenueMinor, currency, { compact: true })}
-            delta={data.deltas.revenue}
-            hint={`${formatCount(data.summary.purchases)} orders`}
-            emphasis
+          <MetricStrip
+            metrics={DASHBOARD_METRICS}
+            summary={data.summary}
+            deltas={data.deltas}
+            selected={metric}
+            onSelect={setMetric}
           />
-          <div className="mt-1 flex justify-end gap-2">
-            <ShareButton />
-            <ExplainButton
-              target={{ kind: "total" }}
-              label="Explain how total revenue is attributed"
-            />
-          </div>
 
-          <div className="mt-3 grid grid-cols-2 gap-3">
-            <MetricTile
-              label="Revenue / visitor"
-              value={formatMoney(data.summary.rpvMinor, currency)}
-              delta={data.deltas.rpv}
-            />
-            <MetricTile
-              label="Conversion"
-              value={formatPct(data.summary.conversionRate, 2)}
-              delta={data.deltas.conversion}
-            />
-            <MetricTile
-              label="AOV"
-              value={formatMoney(data.summary.aovMinor, currency)}
-              delta={data.deltas.aov}
-            />
-            <MetricTile
-              label="LTV / customer"
-              value={formatMoney(data.summary.ltvMinor, currency)}
-              hint={`${formatCount(data.summary.payingCustomers)} buyers`}
-            />
-          </div>
-
-          <Card className="mt-3 px-2 pb-2 pt-4">
-            <div className="h-40 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={data.series} margin={{ left: 8, right: 8, top: 4, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="rev" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="var(--color-positive)" stopOpacity={0.35} />
-                      <stop offset="100%" stopColor="var(--color-positive)" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <XAxis
-                    dataKey="bucket"
-                    tickFormatter={(v: string) =>
-                      new Date(v).toLocaleDateString(undefined, { month: "numeric", day: "numeric" })
-                    }
-                    tickLine={false}
-                    axisLine={false}
-                    minTickGap={28}
-                    tick={{ fontSize: 10, fill: "var(--color-muted-foreground)" }}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: 12,
-                      border: "1px solid var(--color-hairline)",
-                      fontSize: 12,
-                    }}
-                    labelFormatter={(v: string) => new Date(v).toLocaleString()}
-                    formatter={(value: number) => [formatMoney(value, currency), "Revenue"]}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="revenueMinor"
-                    stroke="var(--color-positive)"
-                    strokeWidth={2}
-                    fill="url(#rev)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
+          <div className="mt-3 rounded-2xl border border-hairline bg-surface p-4">
+            <div className="mb-1 flex items-center justify-between gap-3">
+              <div className="flex items-baseline gap-2">
+                <h2 className="text-[13px] font-semibold tracking-tight">
+                  {metricById(metric).label}
+                </h2>
+                <span className="text-[11px] text-muted-foreground">over the selected period</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <ShareButton />
+                <ExplainButton
+                  target={{ kind: "total" }}
+                  label="Explain how total revenue is attributed"
+                />
+              </div>
             </div>
-          </Card>
-
-          <div className="mt-3 grid grid-cols-3 gap-3">
-            <MetricTile
-              label="Visitors"
-              value={formatCount(data.summary.visitors)}
-              delta={data.deltas.visitors}
+            <TrendChart
+              data={data.series.map((p) => ({
+                bucket: p.bucket,
+                value: metricById(metric).series(p),
+              }))}
+              label={metricById(metric).label}
+              format={metricById(metric).format}
+              currency={currency}
+              height={260}
             />
-            <MetricTile label="Bounce" value={formatPct(data.summary.bounceRate, 0)} />
-            <MetricTile
-              label="Avg. session"
-              value={formatDuration(data.summary.avgDurationSeconds)}
-            />
+            <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-1 border-t border-hairline pt-3 text-[11px] text-muted-foreground">
+              <div className="flex gap-1.5">
+                <dt>Orders</dt>
+                <dd className="font-medium tabular-nums text-foreground">
+                  {formatCount(data.summary.purchases)}
+                </dd>
+              </div>
+              <div className="flex gap-1.5">
+                <dt>Bounce</dt>
+                <dd className="font-medium tabular-nums text-foreground">
+                  {formatPct(data.summary.bounceRate, 0)}
+                </dd>
+              </div>
+              <div className="flex gap-1.5">
+                <dt>Avg. session</dt>
+                <dd className="font-medium tabular-nums text-foreground">
+                  {formatDuration(data.summary.avgDurationSeconds)}
+                </dd>
+              </div>
+            </dl>
           </div>
 
-          <SectionTitle hint={`ranked by revenue`}>Where revenue came from</SectionTitle>
-          <div className="mb-2 flex gap-1.5 overflow-x-auto no-scrollbar">
-            {TABS.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setTab(t.id)}
-                className={cn(
-                  "shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-                  tab === t.id
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-hairline bg-surface text-muted-foreground",
-                )}
-              >
-                {t.label}
-              </button>
+          <div className="mt-3 grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {DIMENSIONS.map((d) => (
+              <DimensionCard
+                key={d.id}
+                title={d.title}
+                rows={data[d.id]}
+                currency={currency}
+                expanded={expanded === d.id}
+                onToggleExpand={() => setExpanded((e) => (e === d.id ? null : d.id))}
+                {...(d.explain
+                  ? { onExplain: (key: string) => ({ dimension: d.explain, key }) }
+                  : {})}
+              />
             ))}
           </div>
-          <BreakdownList
-            rows={data[tab]}
-            currency={currency}
-            onExplain={(key) => ({
-              dimension:
-                tab === "sources" ? "source" : tab === "campaigns" ? "campaign" : "landing",
-              key,
-            })}
-          />
+
           <AttributionNote className="mt-3" />
 
           {data.summary.mixedCurrency ? (
