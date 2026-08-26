@@ -44,8 +44,13 @@ export type MetricDescriptor = {
   /** Key into the deltas map, when the period-over-period change is computed. */
   deltaKey: "revenue" | "visitors" | "conversion" | "rpv" | "aov" | null;
   value: (s: MetricSummary) => number;
-  /** The metric's value for a single chart bucket. */
-  series: (p: TrendPoint) => number;
+  /**
+   * The metric's value for a single chart bucket, or null when the period
+   * figure has no honest per-bucket equivalent. A null series is not
+   * chartable and is not drawn as a context line: inventing one would mean
+   * repeating another metric's shape under a different name.
+   */
+  series: ((p: TrendPoint) => number) | null;
   /** Supporting text under the value, when there is something worth adding. */
   hint?: (s: MetricSummary) => string | null;
 };
@@ -100,10 +105,17 @@ export const DASHBOARD_METRICS: readonly MetricDescriptor[] = [
     format: "money",
     deltaKey: null,
     value: (s) => s.ltvMinor,
-    series: (p) => ratio(p.revenueMinor, p.conversions),
+    // Needs unique paying customers per bucket, which the series does not
+    // carry. Deriving it from orders would just replot order value.
+    series: null,
     hint: (s) => (s.payingCustomers > 0 ? `${formatCount(s.payingCustomers)} buyers` : null),
   },
 ] as const;
+
+/** The metrics that can drive the chart, and appear behind it as context. */
+export const CHARTABLE_METRICS = DASHBOARD_METRICS.filter(
+  (m): m is MetricDescriptor & { series: (p: TrendPoint) => number } => m.series !== null,
+);
 
 export function metricById(id: MetricId): MetricDescriptor {
   const found = DASHBOARD_METRICS.find((m) => m.id === id);
@@ -138,3 +150,28 @@ export const BREAKDOWN_MEASURES: { id: BreakdownMeasure; label: string }[] = [
   { id: "conversion", label: "Conversion" },
   { id: "rpv", label: "RPV" },
 ];
+
+/** Ghosts occupy this slice of the plot, leaving the charted series its peaks. */
+export const GHOST_BAND_FLOOR = 0.14;
+export const GHOST_BAND_CEILING = 0.86;
+
+/**
+ * Normalises a context series into the charted series' own y-domain.
+ *
+ * The metrics share a period, not a scale: revenue is in cents and conversion
+ * is a fraction, so plotting them against one axis would flatten every ratio
+ * metric onto the floor. Each ghost is instead mapped from its OWN range into
+ * a band of the domain, which makes it readable as shape -- where it turned,
+ * whether it moved with the charted metric or against it -- and never as a
+ * quantity. The legend says so, and the tooltip carries the real numbers.
+ */
+export function toGhostBand(values: number[], domainMax: number): number[] {
+  if (values.length === 0) return [];
+  const min = Math.min(...values);
+  const span = Math.max(...values) - min;
+  return values.map((v) => {
+    // A flat series has no shape to show; park it on the band's floor.
+    const unit = span > 0 ? (v - min) / span : 0;
+    return (GHOST_BAND_FLOOR + unit * (GHOST_BAND_CEILING - GHOST_BAND_FLOOR)) * domainMax;
+  });
+}

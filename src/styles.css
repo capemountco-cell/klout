@@ -78,6 +78,7 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  --color-chart-ghost: var(--chart-ghost);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -147,6 +148,9 @@
   --chart-3: #86868b;
   --chart-4: #5856d6;
   --chart-5: #c93400;
+  /* Context series: lighter than a divider, so five of them read as substrate
+     under the charted metric rather than five lines competing with it. */
+  --chart-ghost: #e3e3e8;
 
   --sidebar: #f5f5f7;
   --sidebar-foreground: #1d1d1f;

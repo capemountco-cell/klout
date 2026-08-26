@@ -38,18 +38,22 @@ export function MetricStrip({
     >
       {metrics.map((m) => {
         const active = m.id === selected;
+        // A metric with no per-bucket series cannot drive the chart, so it is
+        // rendered as a plain figure rather than a control that does nothing.
+        const chartable = m.series !== null;
         const delta = m.deltaKey ? deltas?.[m.deltaKey] : undefined;
         const hint = m.hint?.(summary) ?? null;
 
         return (
-          <button
+          <Cell
             key={m.id}
-            role="tab"
-            aria-selected={active}
-            onClick={() => onSelect(m.id)}
+            chartable={chartable}
+            active={active}
+            onSelect={() => onSelect(m.id)}
             className={cn(
               "group relative flex min-h-[92px] flex-col justify-center gap-1 px-4 py-3 text-left transition-colors",
-              active ? "bg-surface" : "bg-muted hover:bg-surface/60",
+              active ? "bg-surface" : "bg-muted",
+              chartable && !active && "hover:bg-surface/60",
             )}
           >
             {/* The selected metric is the one the chart is drawing, so it is
@@ -76,9 +80,43 @@ export function MetricStrip({
               {delta !== undefined ? <Delta value={delta ?? null} /> : null}
               {hint ? <span className="text-[11px] text-muted-foreground">{hint}</span> : null}
             </span>
-          </button>
+          </Cell>
         );
       })}
     </div>
+  );
+}
+
+/**
+ * One cell of the strip.
+ *
+ * Chartable metrics are tabs -- clicking the number is how you choose what the
+ * chart draws. A metric with no per-bucket series is the same cell without the
+ * affordance, so the strip never offers a control that cannot do anything.
+ */
+function Cell({
+  chartable,
+  active,
+  onSelect,
+  className,
+  children,
+}: {
+  chartable: boolean;
+  active: boolean;
+  onSelect: () => void;
+  className: string;
+  children: React.ReactNode;
+}) {
+  if (!chartable) {
+    return (
+      <div className={className} title="No daily series for this metric — period total only">
+        {children}
+      </div>
+    );
+  }
+  return (
+    <button role="tab" aria-selected={active} onClick={onSelect} className={className}>
+      {children}
+    </button>
   );
 }

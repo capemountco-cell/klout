@@ -13,7 +13,12 @@ import { ShareButton } from "@/components/share-sheet";
 import { TrendChart } from "@/components/trend-chart";
 import { pageTitle } from "@/lib/brand";
 import { getDashboard } from "@/lib/analytics.functions";
-import { DASHBOARD_METRICS, metricById, type MetricId } from "@/lib/dashboard-metrics";
+import {
+  CHARTABLE_METRICS,
+  DASHBOARD_METRICS,
+  metricById,
+  type MetricId,
+} from "@/lib/dashboard-metrics";
 import { formatCount, formatDuration, formatPct } from "@/lib/metrics";
 import { scopeKey, useScope } from "@/lib/scope";
 
@@ -43,6 +48,8 @@ function DashboardPage() {
   const scope = useScope();
   const fetchDashboard = useServerFn(getDashboard);
   const [metric, setMetric] = useState<MetricId>("revenue");
+  // The strip only offers chartable metrics, so this always resolves.
+  const active = CHARTABLE_METRICS.find((m) => m.id === metric) ?? CHARTABLE_METRICS[0]!;
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const { data, isPending } = useQuery({
@@ -95,13 +102,32 @@ function DashboardPage() {
             <TrendChart
               data={data.series.map((p) => ({
                 bucket: p.bucket,
-                value: metricById(metric).series(p),
+                value: active.series(p),
               }))}
-              label={metricById(metric).label}
-              format={metricById(metric).format}
+              label={active.label}
+              format={active.format}
               currency={currency}
+              ghosts={CHARTABLE_METRICS.filter((m) => m.id !== metric).map((m) => ({
+                label: m.label,
+                format: m.format,
+                points: data.series.map((p) => ({ bucket: p.bucket, value: m.series(p) })),
+              }))}
               height={260}
             />
+            <div className="mt-2 flex items-center gap-4 text-[11px] text-muted-foreground">
+              <span className="flex items-center gap-1.5">
+                <span aria-hidden className="size-1.5 rounded-[2px] bg-positive" />
+                {active.label}
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span
+                  aria-hidden
+                  className="size-1.5 rounded-[2px]"
+                  style={{ background: "var(--color-chart-ghost)" }}
+                />
+                Other metrics · shape only, not to axis
+              </span>
+            </div>
             <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-1 border-t border-hairline pt-3 text-[11px] text-muted-foreground">
               <div className="flex gap-1.5">
                 <dt>Orders</dt>
