@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { brand, pageTitle } from "@/lib/brand";
+import { DEFAULT_TAG_COLOR } from "@/lib/palette";
 import { useScope } from "@/lib/scope";
 import { createSite, rotateSecret, updateSite, upsertTag } from "@/lib/workspace.functions";
 
@@ -72,7 +73,7 @@ function SettingsPage() {
   });
 
   const addTag = useMutation({
-    mutationFn: () => tagUpsert({ data: { name: tagName, color: "#16a34a" } }),
+    mutationFn: () => tagUpsert({ data: { name: tagName, color: DEFAULT_TAG_COLOR } }),
     onSuccess: () => {
       setTagName("");
       void queryClient.invalidateQueries({ queryKey: ["workspace"] });
@@ -194,8 +195,8 @@ function SettingsPage() {
                     <span className="break-all">{`<script defer src="${origin}${brand.trackerFile}" data-key="${site.publicKey}"></script>`}</span>
                   </button>
                   <p className="mt-1.5 text-[11px] text-muted-foreground">
-                    Paste it in the <code>&lt;head&gt;</code> of every page. Using a hash router
-                    (<code>/#/pricing</code>)? Add <code>data-hash="true"</code> so each screen is
+                    Paste it in the <code>&lt;head&gt;</code> of every page. Using a hash router (
+                    <code>/#/pricing</code>)? Add <code>data-hash="true"</code> so each screen is
                     counted as its own page.
                   </p>
                 </div>
@@ -234,9 +235,7 @@ function SettingsPage() {
                     }
                     className="rounded-full border px-2.5 py-1 text-[11px] font-medium"
                     style={
-                      on
-                        ? { borderColor: tag.color, backgroundColor: `${tag.color}1a` }
-                        : undefined
+                      on ? { borderColor: tag.color, backgroundColor: `${tag.color}1a` } : undefined
                     }
                   >
                     {tag.name}

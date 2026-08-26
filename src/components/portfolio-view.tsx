@@ -73,8 +73,7 @@ import { classifySite, rankPortfolio, trackerHealth, type SiteStats } from "@/li
 import { useVisibleSites } from "@/lib/use-visible-sites";
 import { cn } from "@/lib/utils";
 import { createSite, deleteTag, updateSite, upsertTag } from "@/lib/workspace.functions";
-
-const TAG_COLORS = ["#16a34a", "#2563eb", "#db2777", "#ea580c", "#7c3aed", "#0891b2"];
+import { TAG_COLORS } from "@/lib/palette";
 
 const HEALTH_ORDER = { disconnected: 0, not_installed: 1, collecting: 2, healthy: 3 } as const;
 

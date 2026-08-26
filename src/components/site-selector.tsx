@@ -19,8 +19,7 @@ import { openAddWebsite } from "@/lib/add-website";
 import { useScope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 import { createSite, deleteTag, upsertTag } from "@/lib/workspace.functions";
-
-const TAG_COLORS = ["#16a34a", "#2563eb", "#db2777", "#ea580c", "#7c3aed", "#0891b2"];
+import { TAG_COLORS } from "@/lib/palette";
 
 /**
  * Persistent site context shared by Revenue, Insights and Stats.

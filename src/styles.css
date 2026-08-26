@@ -10,8 +10,15 @@
  * The @theme inline block maps CSS custom properties to Tailwind utility
  * classes (e.g. --color-primary -> bg-primary, text-primary).
  *
- * The :root and .dark blocks define the actual color values using oklch.
- * All colors MUST use oklch format.
+ * The :root and .dark blocks define the actual color values as sRGB hex,
+ * taken verbatim from apple.com's published palette so the values stay
+ * traceable to their source rather than drifting through a conversion.
+ *
+ * Colour is reserved. The greys carry every structural job -- surfaces,
+ * dividers, fills, secondary text. Blue is spent only where it means
+ * something: a live dot, a checkmark, the charted series, the primary
+ * button, the focus ring. Deltas are deliberately neutral; the sign
+ * already says which way a number moved.
  *
  * To add a new semantic color:
  * 1. Add the variable to :root (light value) and .dark (dark value)
@@ -19,13 +26,13 @@
  */
 
 @theme inline {
-  --font-sans:
-    "Geist", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Geist", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "Geist Mono", ui-monospace, "SF Mono", monospace;
   --color-positive: var(--positive);
   --color-positive-foreground: var(--positive-foreground);
   --color-positive-soft: var(--positive-soft);
   --color-negative: var(--negative);
+  --color-negative-soft: var(--negative-soft);
   --color-surge: var(--surge);
   --color-surge-soft: var(--surge-soft);
   --color-viral: var(--viral);
@@ -83,68 +90,82 @@
 
 :root {
   --radius: 0.75rem;
-  --background: oklch(0.995 0.001 106);
-  --foreground: oklch(0.17 0.005 285);
-  --surface: oklch(1 0 0);
-  --hairline: oklch(0.915 0.003 285);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.17 0.005 285);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.17 0.005 285);
-  --primary: oklch(0.19 0.006 285);
-  --primary-foreground: oklch(0.99 0 0);
-  --positive: oklch(0.55 0.13 152);
-  --positive-foreground: oklch(0.99 0 0);
-  --positive-soft: oklch(0.955 0.03 152);
-  --negative: oklch(0.55 0.19 25);
-  /* Breakdown volume fills: high-contrast grayscale, never semantic green. */
-  --breakdown-active: oklch(0.17 0.005 285);
-  --breakdown-active-foreground: oklch(0.99 0 0);
-  --breakdown-medium: oklch(0.68 0.02 285);
-  --breakdown-medium-foreground: oklch(0.17 0.005 285);
-  --breakdown-inactive: oklch(0.96 0.002 285);
-  --breakdown-inactive-foreground: oklch(0.17 0.005 285);
-  /* Performance states: AA-contrast on light surfaces. */
-  --surge: oklch(0.55 0.15 58);
-  --surge-soft: oklch(0.955 0.04 68);
-  --viral: oklch(0.52 0.2 32);
-  --viral-soft: oklch(0.955 0.045 38);
-  --secondary: oklch(0.968 0.002 285);
-  --secondary-foreground: oklch(0.24 0.005 285);
-  --muted: oklch(0.968 0.002 285);
-  --muted-foreground: oklch(0.53 0.008 285);
-  --accent: oklch(0.962 0.002 285);
-  --accent-foreground: oklch(0.19 0.006 285);
-  --destructive: oklch(0.55 0.19 25);
-  --destructive-foreground: oklch(0.99 0 0);
-  --border: oklch(0.915 0.003 285);
-  --input: oklch(0.9 0.003 285);
-  --ring: oklch(0.55 0.13 152);
 
-  --chart-1: oklch(0.55 0.13 152);
-  --chart-2: oklch(0.35 0.01 285);
-  --chart-3: oklch(0.72 0.02 285);
-  --chart-4: oklch(0.68 0.09 152);
-  --chart-5: oklch(0.55 0.19 25);
-  --sidebar: oklch(0.99 0.001 106);
-  --sidebar-foreground: oklch(0.17 0.005 285);
-  --sidebar-primary: oklch(0.19 0.006 285);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.962 0.002 285);
-  --sidebar-accent-foreground: oklch(0.19 0.006 285);
-  --sidebar-border: oklch(0.915 0.003 285);
-  --sidebar-ring: oklch(0.55 0.13 152);
+  /* Surfaces: shell -> canvas -> card, lightest at the top of the stack. */
+  --background: #fbfbfd;
+  --surface: #ffffff;
+  --card: #ffffff;
+  --card-foreground: #1d1d1f;
+  --popover: #ffffff;
+  --popover-foreground: #1d1d1f;
 
+  /* Text: ink, secondary, tertiary. */
+  --foreground: #1d1d1f;
+  --muted-foreground: #6e6e73;
+
+  /* Lines and fills. */
+  --hairline: #d2d2d7;
+  --border: #d2d2d7;
+  --input: #d2d2d7;
+  --muted: #f5f5f7;
+  --secondary: #f5f5f7;
+  --secondary-foreground: #1d1d1f;
+  --accent: #f0f0f3;
+  --accent-foreground: #1d1d1f;
+
+  /* Ink carries the weight; it is not a brand colour. */
+  --primary: #1d1d1f;
+  --primary-foreground: #ffffff;
+
+  /* Blue is the only reserved hue: live, confirmed, charted, actionable. */
+  --positive: #0071e3;
+  --positive-foreground: #ffffff;
+  --positive-soft: #e8f1fc;
+  --ring: #0071e3;
+
+  --negative: #d70015;
+  --negative-soft: #fdecec;
+  --destructive: #d70015;
+  --destructive-foreground: #ffffff;
+
+  /* Breakdown volume fills: high-contrast grayscale, never semantic blue. */
+  --breakdown-active: #1d1d1f;
+  --breakdown-active-foreground: #ffffff;
+  --breakdown-medium: #e0e0e6;
+  --breakdown-medium-foreground: #1d1d1f;
+  --breakdown-inactive: #f0f0f3;
+  --breakdown-inactive-foreground: #1d1d1f;
+
+  /* Performance states: AA-contrast on light surfaces, distinct from danger. */
+  --surge: #c93400;
+  --surge-soft: #fdefe6;
+  --viral: #5856d6;
+  --viral-soft: #eeeefb;
+
+  --chart-1: #0071e3;
+  --chart-2: #1d1d1f;
+  --chart-3: #86868b;
+  --chart-4: #5856d6;
+  --chart-5: #c93400;
+
+  --sidebar: #f5f5f7;
+  --sidebar-foreground: #1d1d1f;
+  --sidebar-primary: #1d1d1f;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e8e8ed;
+  --sidebar-accent-foreground: #1d1d1f;
+  --sidebar-border: #d2d2d7;
+  --sidebar-ring: #0071e3;
 }
 
 .dark {
   /* High-contrast grayscale equivalents on dark surfaces. */
-  --breakdown-active: oklch(0.99 0 0);
-  --breakdown-active-foreground: oklch(0.17 0.005 285);
-  --breakdown-medium: oklch(0.55 0.02 285);
-  --breakdown-medium-foreground: oklch(0.99 0 0);
-  --breakdown-inactive: oklch(0.2 0.005 285);
-  --breakdown-inactive-foreground: oklch(0.99 0 0);
+  --breakdown-active: #f5f5f7;
+  --breakdown-active-foreground: #1d1d1f;
+  --breakdown-medium: #6e6e73;
+  --breakdown-medium-foreground: #f5f5f7;
+  --breakdown-inactive: #2c2c2e;
+  --breakdown-inactive-foreground: #f5f5f7;
 }
 
 @layer base {
@@ -201,4 +222,3 @@
     scroll-behavior: auto !important;
   }
 }
-

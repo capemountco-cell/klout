@@ -36,9 +36,9 @@ export function AppShell({
   const pathname = useRouterState({ select: (s) => s.location.pathname });
 
   return (
-    <div className="min-h-dvh overflow-x-hidden bg-background pb-[calc(4.75rem+env(safe-area-inset-bottom))]">
+    <div className="min-h-dvh overflow-x-hidden bg-background pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-8">
       <header className="sticky top-0 z-30 border-b border-hairline bg-background/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 lg:max-w-[1440px] lg:px-8">
           <div className="min-w-0">
             <p className="truncate text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
               {brand.name}
@@ -47,16 +47,35 @@ export function AppShell({
             <h1 className="truncate text-[22px] font-semibold leading-tight tracking-tight">
               {title}
             </h1>
-            {subtitle ? (
-              <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
-            ) : null}
+            {subtitle ? <p className="truncate text-xs text-muted-foreground">{subtitle}</p> : null}
           </div>
+          <nav className="hidden items-center gap-1 lg:flex">
+            {NAV.map((item) => {
+              const active = pathname.startsWith(item.to);
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={cn(
+                    "flex items-center gap-2 rounded-full px-3 py-2 text-[13px] font-medium transition-colors",
+                    active
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
+                  <Icon className="size-4" />
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
           <WorkspaceMenu mark={brand.mark} />
           <AddWebsiteSheet />
         </div>
 
         {showScope ? (
-          <div className="mx-auto flex max-w-3xl items-center gap-2 overflow-x-auto px-4 pb-3 no-scrollbar">
+          <div className="mx-auto flex max-w-3xl items-center gap-2 overflow-x-auto px-4 pb-3 no-scrollbar lg:max-w-[1440px] lg:px-8">
             <SiteSelector />
 
             <div className="flex shrink-0 items-center rounded-full border border-hairline bg-surface p-0.5">
@@ -101,9 +120,11 @@ export function AppShell({
         ) : null}
       </header>
 
-      <main className="mx-auto w-full max-w-3xl px-4 py-4">{children}</main>
+      <main className="mx-auto w-full max-w-3xl px-4 py-4 lg:max-w-[1440px] lg:px-8 lg:py-6">
+        {children}
+      </main>
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-hairline bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl">
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-hairline bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden">
         <div className="mx-auto flex max-w-3xl items-stretch px-2">
           {NAV.map((item) => {
             const active = pathname.startsWith(item.to);

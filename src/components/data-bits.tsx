@@ -1,6 +1,7 @@
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 
+import type { BreakdownMeasure } from "@/lib/dashboard-metrics";
 import { formatCount, formatDelta, formatMoney, formatPct } from "@/lib/metrics";
 import { ExplainButton } from "@/components/attribution-trace";
 import { cn } from "@/lib/utils";
@@ -11,10 +12,7 @@ export function Card({
   ...rest
 }: { children: ReactNode; className?: string } & React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div
-      className={cn("rounded-2xl border border-hairline bg-surface p-4", className)}
-      {...rest}
-    >
+    <div className={cn("rounded-2xl border border-hairline bg-surface p-4", className)} {...rest}>
       {children}
     </div>
   );
@@ -31,17 +29,19 @@ export function SectionTitle({ children, hint }: { children: ReactNode; hint?: s
   );
 }
 
+/**
+ * A period-over-period change.
+ *
+ * Deliberately neutral: the arrow and the sign already say which way the
+ * number moved, so colouring it as well spends the accent on something that
+ * is not a judgement. Whether a rise is good depends on the metric -- bounce
+ * rate climbing is not a win -- and the interface should not pretend to know.
+ */
 export function Delta({ value }: { value: number | null }) {
   if (value === null) return <span className="text-xs text-muted-foreground">new</span>;
-  const up = value >= 0;
-  const Icon = up ? ArrowUpRight : ArrowDownRight;
+  const Icon = value >= 0 ? ArrowUpRight : ArrowDownRight;
   return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-0.5 text-xs font-medium",
-        up ? "text-positive" : "text-negative",
-      )}
-    >
+    <span className="inline-flex items-center gap-0.5 text-xs font-medium text-muted-foreground">
       <Icon className="size-3.5" />
       {formatDelta(value)}
     </span>
@@ -104,14 +104,43 @@ export type BreakdownItem = {
   conversionRate: number;
 };
 
+function measureValue(row: BreakdownItem, measure: BreakdownMeasure): number {
+  switch (measure) {
+    case "visitors":
+      return row.visitors;
+    case "conversion":
+      return row.conversionRate;
+    case "rpv":
+      return row.rpvMinor;
+    default:
+      return row.revenueMinor;
+  }
+}
+
+function measureText(row: BreakdownItem, measure: BreakdownMeasure, currency: string): string {
+  switch (measure) {
+    case "visitors":
+      return formatCount(row.visitors);
+    case "conversion":
+      return formatPct(row.conversionRate);
+    case "rpv":
+      return formatMoney(row.rpvMinor, currency);
+    default:
+      return formatMoney(row.revenueMinor, currency, { compact: true });
+  }
+}
+
 export function BreakdownList({
   rows,
   currency,
+  measure = "revenue",
   emptyLabel = "No data in this period",
   onExplain,
 }: {
   rows: BreakdownItem[];
   currency: string;
+  /** Ranks the rows and drives the bar length. Defaults to revenue. */
+  measure?: BreakdownMeasure;
   emptyLabel?: string;
   /** When provided, each row gets a "Why?" trace affordance for the returned target. */
   onExplain?: (key: string) => { dimension: "source" | "campaign" | "landing"; key: string };
@@ -119,17 +148,25 @@ export function BreakdownList({
   if (rows.length === 0) {
     return <p className="px-1 py-6 text-center text-sm text-muted-foreground">{emptyLabel}</p>;
   }
-  const max = Math.max(...rows.map((r) => r.revenueMinor), 1);
+
+  const ranked = [...rows].sort((a, b) => measureValue(b, measure) - measureValue(a, measure));
+  const max = Math.max(...ranked.map((r) => measureValue(r, measure)), 0);
+
   return (
     <div className="overflow-hidden rounded-2xl border border-hairline bg-surface">
-      {rows.map((row, i) => {
-        const value = row.revenueMinor;
-        const widthPct = (value / max) * 100;
-        const variant = value > 3 ? "active" : value >= 1 ? "medium" : "inactive";
+      {ranked.map((row, i) => {
+        const value = measureValue(row, measure);
+        // Bars are relative to the leading row, so an all-small period still
+        // reads as a ranking rather than as six empty tracks.
+        const widthPct = max > 0 ? (value / max) * 100 : 0;
+        // Banding is on the bar's share of the row, not on the raw amount --
+        // comparing money in minor units against a constant made every row
+        // with more than three cents render as a full-strength bar.
+        const variant = widthPct >= 55 ? "active" : widthPct >= 12 ? "medium" : "inactive";
 
         const label = row.key;
         const supporting = `${formatCount(row.visitors)} visitors · ${formatMoney(row.rpvMinor, currency)} RPV · ${formatPct(row.conversionRate)} CVR`;
-        const primaryValue = formatMoney(row.revenueMinor, currency, { compact: true });
+        const primaryValue = measureText(row, measure, currency);
 
         return (
           <div
@@ -154,7 +191,9 @@ export function BreakdownList({
             <div className="relative flex items-center justify-between gap-3 text-breakdown-medium-foreground">
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{label}</p>
-                <p className="text-[11px] tabular-nums text-muted-foreground">{supporting}</p>
+                <p className="truncate text-[11px] tabular-nums text-muted-foreground">
+                  {supporting}
+                </p>
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <p className="text-sm font-semibold tabular-nums">{primaryValue}</p>
@@ -176,11 +215,11 @@ export function BreakdownList({
               >
                 <div
                   className="flex items-center justify-between gap-3 px-4 py-3"
-                  style={{ width: `${100 / widthPct * 100}%` }}
+                  style={{ width: `${(100 / widthPct) * 100}%` }}
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{label}</p>
-                    <p className="text-[11px] tabular-nums text-breakdown-active-foreground/70">
+                    <p className="truncate text-[11px] tabular-nums text-breakdown-active-foreground/70">
                       {supporting}
                     </p>
                   </div>
