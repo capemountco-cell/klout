@@ -19,6 +19,9 @@ export type SiteSummary = {
   hasSecret: boolean;
   secretHint: string | null;
   tagIds: string[];
+  /** GA4 property id (digits only) when the site reads from Google Analytics. */
+  gaPropertyId: string | null;
+  gaPropertyName: string | null;
 };
 
 export type WorkspaceBundle = {
@@ -78,14 +81,8 @@ async function loadWorkspaceRows(
   isDemo: boolean,
   role: string,
 ): Promise<WorkspaceBundle> {
-  const [{ data: sites }, { data: tags }, { data: siteTags }] = await Promise.all([
-    db
-      .from("sites")
-      .select(
-        "id, name, domain, currency, timezone, allowed_hosts, workspace_id, last_event_at, tracking_keys(public_key, secret_hash, secret_hint, revoked_at)",
-      )
-      .eq("workspace_id", workspaceId)
-      .order("created_at", { ascending: true }),
+  const [sites, { data: tags }, { data: siteTags }] = await Promise.all([
+    selectSites(db, workspaceId),
     db.from("tags").select("id, name, color").eq("workspace_id", workspaceId).order("name"),
     db.from("site_tags").select("site_id, tag_id"),
   ]);
@@ -111,9 +108,55 @@ async function loadWorkspaceRows(
         hasSecret: Boolean(key?.secret_hash),
         secretHint: key?.secret_hint ?? null,
         tagIds: (siteTags ?? []).filter((t) => t.site_id === s.id).map((t) => t.tag_id),
+        gaPropertyId: s.ga_property_id ?? null,
+        gaPropertyName: s.ga_property_name ?? null,
       };
     }),
   };
+}
+
+const SITE_COLUMNS =
+  "id, name, domain, currency, timezone, allowed_hosts, workspace_id, last_event_at, tracking_keys(public_key, secret_hash, secret_hint, revoked_at)";
+
+type SiteRow = {
+  id: string;
+  name: string;
+  domain: string | null;
+  currency: string;
+  timezone: string;
+  allowed_hosts: string[] | null;
+  workspace_id: string;
+  last_event_at: string | null;
+  ga_property_id?: string | null;
+  ga_property_name?: string | null;
+  tracking_keys:
+    | {
+        public_key: string;
+        secret_hash: string | null;
+        secret_hint: string | null;
+        revoked_at: string | null;
+      }[]
+    | null;
+};
+
+/**
+ * Reads the workspace's sites with their Google Analytics link. Until the GA
+ * migration has been applied the two columns do not exist, and the app must
+ * keep working, so a missing column falls back to the original select.
+ */
+async function selectSites(db: DB, workspaceId: string): Promise<SiteRow[]> {
+  const withGa = await db
+    .from("sites")
+    .select(`${SITE_COLUMNS}, ga_property_id, ga_property_name`)
+    .eq("workspace_id", workspaceId)
+    .order("created_at", { ascending: true });
+  if (!withGa.error) return (withGa.data ?? []) as unknown as SiteRow[];
+  const legacy = await db
+    .from("sites")
+    .select(SITE_COLUMNS)
+    .eq("workspace_id", workspaceId)
+    .order("created_at", { ascending: true });
+  return (legacy.data ?? []) as unknown as SiteRow[];
 }
 
 export function randomToken(prefix: string, bytes = 16): string {

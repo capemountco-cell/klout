@@ -1,5 +1,54 @@
 # Klout
 
+Klout is a clearer dashboard on top of **Google Analytics 4**. Connect a Google
+account with read-only access, pick your GA4 properties, and every screen
+(revenue, stats, live, portfolio, insights, share links) reads live from the
+GA4 Data API. Nothing is installed on your sites.
+
+## Setting up Google sign-in (one time)
+
+1. In [Google Cloud Console](https://console.cloud.google.com/), create or pick a project.
+2. **APIs & Services → Library**: enable **Google Analytics Data API** and
+   **Google Analytics Admin API**.
+3. **APIs & Services → OAuth consent screen**: choose *External*, fill in the
+   app name and support email, and add the scope
+   `https://www.googleapis.com/auth/analytics.readonly`. While the app is in
+   *Testing*, add your own Google account under *Test users* (up to 100).
+4. **APIs & Services → Credentials → Create credentials → OAuth client ID**,
+   type *Web application*. Under *Authorized redirect URIs* add one entry per
+   address the app is served from, each ending in
+   `/api/public/google/callback`, for example:
+   - `https://<your-project>.lovable.app/api/public/google/callback`
+   - `https://id-preview--<project-id>.lovable.app/api/public/google/callback`
+   - your custom domain, if you have one
+5. Add the client's ID and secret to the project's secrets (Lovable → Cloud →
+   Secrets) as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. Optionally set
+   `GOOGLE_REDIRECT_URI` to force one exact redirect URI.
+6. Apply the migration `supabase/migrations/20261218120000_google_analytics_layer.sql`
+   (it is idempotent). It adds `sites.ga_property_id` and the
+   `google_connections` table, which only server code can read.
+
+Opening the app to the public (beyond 100 test users) needs Google's OAuth app
+verification, because Analytics read access is a *sensitive* scope.
+
+## How it works
+
+- `src/lib/ga4.server.ts`: OAuth (signed state, offline refresh tokens),
+  Data/Admin API calls, a short in-memory report cache and a concurrency limit.
+- `src/lib/ga4-reports.server.ts`: maps GA4 reports onto the shapes the
+  screens already use. Unit tested in `src/lib/ga4.test.ts`.
+- `src/lib/sources.server.ts`: routes each selected site to GA4 or, for the
+  demo workspace and unlinked older sites, to the original first-party tracker
+  tables.
+- GA4 has no exit pages, JS errors, Web Vitals, unique devices, median visit
+  length or per-purchase journeys, so those panels are hidden for GA sites
+  instead of showing zeros. Funnels point to GA's Funnel exploration.
+- Revenue figures need the site to send GA4 ecommerce `purchase` events.
+
+---
+
+## Original product brief
+
 Build the production-minded V0.1 foundation for a mobile-first, revenue-first web analytics platform.
 
 This is an actual application—not a landing-page mockup or collection of hard-coded charts.

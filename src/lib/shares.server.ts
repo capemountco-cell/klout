@@ -89,11 +89,28 @@ export async function loadSharedDashboard(token: string): Promise<ShareResult> {
   const metrics = sanitizeMetrics(row.metrics ?? []);
   const { from, to } = resolveWindow(row);
 
-  const { data: site } = await supabaseAdmin
+  type ShareSite = {
+    name: string;
+    domain: string | null;
+    currency: string;
+    timezone?: string;
+    created_at?: string;
+    ga_property_id?: string | null;
+  };
+  const withGa = await supabaseAdmin
     .from("sites")
-    .select("name, domain, currency")
+    .select("name, domain, currency, timezone, created_at, ga_property_id")
     .eq("id", row.site_id)
     .maybeSingle();
+  const site: ShareSite | null = withGa.error
+    ? ((
+        await supabaseAdmin
+          .from("sites")
+          .select("name, domain, currency")
+          .eq("id", row.site_id)
+          .maybeSingle()
+      ).data as ShareSite | null)
+    : (withGa.data as ShareSite | null);
 
   const a = await import("./analytics.server");
   const scope = {
@@ -109,14 +126,49 @@ export async function loadSharedDashboard(token: string): Promise<ShareResult> {
     ["visitors", "views", "conversion_rate", "rpv", "trend"].includes(m),
   );
 
-  const [purchases, sessions] = await Promise.all([
-    needsRevenue ? a.fetchPurchases(supabaseAdmin, scope) : Promise.resolve([]),
-    needsSessions ? a.fetchSessions(supabaseAdmin, scope) : Promise.resolve([]),
-  ]);
-  const summary = a.summarize(purchases, sessions);
-
+  let summary: Awaited<ReturnType<typeof a.summarize>>;
   let live = 0;
-  if (metrics.includes("live_visitors")) {
+  let trend: { bucket: string; value: number }[] = [];
+
+  if (site?.ga_property_id) {
+    // Google Analytics site: read through the workspace's own Google grant.
+    const g = await import("./ga4-reports.server");
+    const ga = await import("./ga4.server");
+    const gaSite = {
+      siteId: row.site_id,
+      propertyId: site.ga_property_id,
+      timezone: site.timezone || "UTC",
+      currency: site.currency || "USD",
+      createdAt: site.created_at ?? null,
+    };
+    try {
+      const run = await ga.runnerForWorkspace(row.workspace_id);
+      const [revenue, liveSnapshot] = await Promise.all([
+        g.gaRevenue(run, [gaSite], scope),
+        metrics.includes("live_visitors") ? g.gaLive(run, [gaSite]) : Promise.resolve(null),
+      ]);
+      summary = revenue.summary;
+      live = liveSnapshot?.activeVisitors ?? 0;
+      trend = metrics.includes("trend")
+        ? revenue.series.map((p) => ({ bucket: p.bucket, value: p.visitors }))
+        : [];
+    } catch {
+      summary = g.emptyRevenue(gaSite.currency, []).summary;
+    }
+  } else {
+    const [purchases, sessions] = await Promise.all([
+      needsRevenue ? a.fetchPurchases(supabaseAdmin, scope) : Promise.resolve([]),
+      needsSessions ? a.fetchSessions(supabaseAdmin, scope) : Promise.resolve([]),
+    ]);
+    summary = a.summarize(purchases, sessions);
+    trend = metrics.includes("trend")
+      ? a
+          .timeseries(purchases, sessions, from, to)
+          .map((p) => ({ bucket: p.bucket, value: p.visitors }))
+      : [];
+  }
+
+  if (metrics.includes("live_visitors") && !site?.ga_property_id) {
     const since = new Date(Date.now() - 5 * 60_000).toISOString();
     const { data: events } = await supabaseAdmin
       .from("events")
@@ -143,12 +195,6 @@ export async function loadSharedDashboard(token: string): Promise<ShareResult> {
     if (m === "trend") continue;
     values[m] = all[m];
   }
-
-  const trend = metrics.includes("trend")
-    ? a
-        .timeseries(purchases, sessions, from, to)
-        .map((p) => ({ bucket: p.bucket, value: p.visitors }))
-    : [];
 
   // Access accounting is best-effort and never blocks the response.
   void supabaseAdmin

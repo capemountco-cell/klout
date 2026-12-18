@@ -35,7 +35,53 @@ export type PortfolioSite = {
   expectedLive: number;
   /** 60 daily points, oldest first. The last 30 are the current window. */
   series: PortfolioPoint[];
+  /** Why this site's numbers couldn't be loaded, when they couldn't. */
+  notice?: string;
 };
+
+/** A site whose data couldn't be read: 60 zero days, so charts still align. */
+export function emptyPortfolioSite(
+  siteId: string,
+  currency: string,
+  notice: string,
+): PortfolioSite {
+  const today = new Date();
+  const series: PortfolioPoint[] = Array.from({ length: 60 }, (_, i) => {
+    const d = new Date(
+      Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - 59 + i),
+    );
+    return {
+      day: d.toISOString().slice(0, 10),
+      visitors: 0,
+      sessions: 0,
+      pageviews: 0,
+      bounced: 0,
+      durationSeconds: 0,
+      revenueMinor: 0,
+      purchases: 0,
+      payers: 0,
+      goals: 0,
+    };
+  });
+  return {
+    siteId,
+    currency,
+    createdAt: null,
+    liveVisitors: 0,
+    views30min: 0,
+    events30: 0,
+    lastEventAt: null,
+    expectedLive: 0,
+    series,
+    notice,
+  };
+}
+
+/** Restores the caller's site order after GA and tracker rows are combined. */
+export function orderLike<T extends { siteId: string }>(siteIds: string[], rows: T[]): T[] {
+  const index = new Map(siteIds.map((id, i) => [id, i]));
+  return [...rows].sort((a, b) => (index.get(a.siteId) ?? 0) - (index.get(b.siteId) ?? 0));
+}
 
 function num(v: unknown): number {
   const n = Number(v ?? 0);

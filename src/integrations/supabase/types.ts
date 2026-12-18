@@ -199,6 +199,50 @@ export type Database = {
           },
         ]
       }
+      google_connections: {
+        Row: {
+          access_token: string | null
+          access_token_expires_at: string | null
+          connected_by: string | null
+          created_at: string
+          google_email: string | null
+          refresh_token: string
+          scope: string | null
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          access_token?: string | null
+          access_token_expires_at?: string | null
+          connected_by?: string | null
+          created_at?: string
+          google_email?: string | null
+          refresh_token: string
+          scope?: string | null
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          access_token?: string | null
+          access_token_expires_at?: string | null
+          connected_by?: string | null
+          created_at?: string
+          google_email?: string | null
+          refresh_token?: string
+          scope?: string | null
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "google_connections_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: true
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       goal_rules: {
         Row: {
           goal_id: string
@@ -774,6 +818,8 @@ export type Database = {
           created_at: string
           currency: string
           domain: string | null
+          ga_property_id: string | null
+          ga_property_name: string | null
           id: string
           last_event_at: string | null
           name: string
@@ -785,6 +831,8 @@ export type Database = {
           created_at?: string
           currency?: string
           domain?: string | null
+          ga_property_id?: string | null
+          ga_property_name?: string | null
           id?: string
           last_event_at?: string | null
           name: string
@@ -796,6 +844,8 @@ export type Database = {
           created_at?: string
           currency?: string
           domain?: string | null
+          ga_property_id?: string | null
+          ga_property_name?: string | null
           id?: string
           last_event_at?: string | null
           name?: string

@@ -9,22 +9,23 @@ import { AccessCard } from "@/components/access-card";
 import { AppShell } from "@/components/app-shell";
 import { SharedLinks } from "@/components/share-sheet";
 import { Card, SectionTitle } from "@/components/data-bits";
+import { GoogleConnectionCard, SiteGaLink, useGoogleStatus } from "@/components/google-connect";
 import { TrackerHealthCard } from "@/components/tracker-health";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { openAddWebsite } from "@/lib/add-website";
 import { brand, pageTitle } from "@/lib/brand";
 import { DEFAULT_TAG_COLOR } from "@/lib/palette";
 import { useScope } from "@/lib/scope";
-import { createSite, rotateSecret, updateSite, upsertTag } from "@/lib/workspace.functions";
+import { rotateSecret, updateSite, upsertTag } from "@/lib/workspace.functions";
 
 export const Route = createFileRoute("/_authenticated/settings")({
   head: () => ({
     meta: [
       { title: pageTitle("Settings") },
-      { name: "description", content: "Manage sites, tracking keys and tags." },
+      { name: "description", content: "Manage your Google Analytics connection, sites and tags." },
       { property: "og:title", content: pageTitle("Settings") },
-      { property: "og:description", content: "Install the tracker and manage your sites." },
+      { property: "og:description", content: "Connect Google Analytics and manage your sites." },
     ],
   }),
   component: SettingsPage,
@@ -38,29 +39,15 @@ function copy(text: string) {
 function SettingsPage() {
   const scope = useScope();
   const queryClient = useQueryClient();
-  const create = useServerFn(createSite);
   const rotate = useServerFn(rotateSecret);
   const update = useServerFn(updateSite);
   const tagUpsert = useServerFn(upsertTag);
+  const google = useGoogleStatus();
 
-  const [name, setName] = useState("");
-  const [domain, setDomain] = useState("");
   const [created, setCreated] = useState<{ publicKey: string; secret: string } | null>(null);
   const [tagName, setTagName] = useState("");
 
   const origin = typeof window === "undefined" ? "" : window.location.origin;
-
-  const addSite = useMutation({
-    mutationFn: () => create({ data: { name, domain, currency: "USD", timezone: "UTC" } }),
-    onSuccess: (result) => {
-      setCreated({ publicKey: result.publicKey, secret: result.secret });
-      setName("");
-      setDomain("");
-      void queryClient.invalidateQueries({ queryKey: ["workspace"] });
-      toast.success("Site created");
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
 
   const rotateKey = useMutation({
     mutationFn: (siteId: string) => rotate({ data: { siteId } }),
@@ -98,13 +85,13 @@ function SettingsPage() {
   });
 
   return (
-    <AppShell title="Settings" subtitle="Sites, tracking and tags" showScope={false}>
+    <AppShell title="Settings" subtitle="Google Analytics, sites and tags" showScope={false}>
       {scope.workspace.isDemo ? (
         <Card className="mb-4 bg-muted">
           <p className="text-sm font-medium">You're viewing demo data</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Add your own site below and install the tracker — your real data replaces the demo
-            workspace as soon as the first event arrives.
+            Connect Google Analytics and add a property — your own sites replace the demo workspace
+            straight away.
           </p>
         </Card>
       ) : null}
@@ -113,37 +100,11 @@ function SettingsPage() {
 
       <SharedLinks />
 
-      <SectionTitle>Add a site</SectionTitle>
-      <Card className="space-y-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="site-name">Name</Label>
-          <Input
-            id="site-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Acme Store"
-            className="h-11"
-          />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="site-domain">Domain</Label>
-          <Input
-            id="site-domain"
-            value={domain}
-            onChange={(e) => setDomain(e.target.value)}
-            placeholder="acme.com"
-            inputMode="url"
-            className="h-11"
-          />
-        </div>
-        <Button
-          className="h-11 w-full"
-          disabled={!name.trim() || addSite.isPending}
-          onClick={() => addSite.mutate()}
-        >
-          <Plus className="size-4" /> Create site
-        </Button>
-      </Card>
+      <SectionTitle>Data source</SectionTitle>
+      <GoogleConnectionCard status={google.data} />
+      <Button className="mt-3 h-11 w-full gap-2" onClick={() => openAddWebsite()}>
+        <Plus className="size-4" /> Add websites from Google Analytics
+      </Button>
 
       {created ? (
         <Card className="mt-3 space-y-2 border-positive">
@@ -170,14 +131,23 @@ function SettingsPage() {
                 <p className="truncate text-sm font-semibold">{site.name}</p>
                 <p className="truncate text-[11px] text-muted-foreground">
                   {site.domain ?? "no domain"} · {site.currency} ·{" "}
-                  {site.lastEventAt
-                    ? `last event ${new Date(site.lastEventAt).toLocaleString()}`
-                    : "no events yet"}
+                  {site.gaPropertyId
+                    ? `Google Analytics · ${site.timezone}`
+                    : site.lastEventAt
+                      ? `tracker · last event ${new Date(site.lastEventAt).toLocaleString()}`
+                      : "tracker · no events yet"}
                 </p>
               </div>
             </div>
 
-            {site.publicKey ? (
+            <SiteGaLink
+              siteId={site.id}
+              propertyId={site.gaPropertyId}
+              propertyName={site.gaPropertyName}
+              readOnly={scope.workspace.isDemo}
+            />
+
+            {site.publicKey && !site.gaPropertyId ? (
               <>
                 <div>
                   <p className="mb-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -216,7 +186,9 @@ function SettingsPage() {
               </>
             ) : null}
 
-            <TrackerHealthCard siteId={site.id} readOnly={scope.workspace.isDemo} />
+            {site.gaPropertyId ? null : (
+              <TrackerHealthCard siteId={site.id} readOnly={scope.workspace.isDemo} />
+            )}
 
             <div className="flex flex-wrap gap-1.5">
               {scope.workspace.tags.map((tag) => {
@@ -264,12 +236,14 @@ function SettingsPage() {
         </Button>
       </Card>
 
-      <SectionTitle>Server-side revenue</SectionTitle>
-      <Card>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          Post purchases from your backend so revenue can never be faked from a browser:
-        </p>
-        <pre className="mt-2 overflow-x-auto rounded-xl bg-muted p-3 font-mono text-[10px] leading-relaxed">{`POST ${origin}/api/public/revenue
+      {scope.workspace.sites.some((site) => site.publicKey && !site.gaPropertyId) ? (
+        <>
+          <SectionTitle hint="tracker sites only">Server-side revenue</SectionTitle>
+          <Card>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Post purchases from your backend so revenue can never be faked from a browser:
+            </p>
+            <pre className="mt-2 overflow-x-auto rounded-xl bg-muted p-3 font-mono text-[10px] leading-relaxed">{`POST ${origin}/api/public/revenue
 x-revenue-secret: <your server secret>
 
 {
@@ -280,7 +254,9 @@ x-revenue-secret: <your server secret>
   "externalCustomerId": "user_9",
   "anonId": "<rv anon id>"
 }`}</pre>
-      </Card>
+          </Card>
+        </>
+      ) : null}
     </AppShell>
   );
 }

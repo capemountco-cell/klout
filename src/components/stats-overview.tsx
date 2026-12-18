@@ -5,6 +5,8 @@ import { useState } from "react";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 
 import { Card, Delta, Loading, MetricTile, SectionTitle } from "@/components/data-bits";
+import { DataNotices } from "@/components/google-connect";
+import { GA_DIMENSION_LABELS, GA_UNSUPPORTED_DIMENSIONS } from "@/lib/data-source";
 import { deltaPct, formatCount, formatDuration, formatPct } from "@/lib/metrics";
 import { useScope } from "@/lib/scope";
 import type { BreakdownRow, CompareMode, Granularity } from "@/lib/stats.server";
@@ -83,6 +85,14 @@ export function StatsOverview() {
   const prev = data.comparison;
   const d = (pick: (x: typeof t) => number) => (prev ? deltaPct(pick(t), pick(prev)) : null);
   const hasData = t.pageviews > 0 || t.sessions > 0;
+  // GA4 has no exit pages, JS errors, Web Vitals, unique devices or median
+  // visit length, and can't drop bounced sessions from a report. Those are
+  // hidden for GA sites rather than shown as a misleading zero.
+  const isGa = data.source === "ga4";
+  const breakdowns = BREAKDOWNS.filter((b) => !isGa || !GA_UNSUPPORTED_DIMENSIONS.has(b.id)).map(
+    (b) => ({ ...b, label: (isGa && GA_DIMENSION_LABELS[b.id]) || b.label }),
+  );
+  const needsConnect = data.notices.some((n) => n.kind === "connect");
 
   return (
     <>
@@ -97,29 +107,38 @@ export function StatsOverview() {
           value={compare}
           onChange={(v) => setCompare(v as CompareMode)}
         />
-        <button
-          onClick={() => setExcludeBounces((v) => !v)}
-          className={cn(
-            "min-h-9 rounded-full border px-3 py-1.5 text-xs font-medium",
-            excludeBounces
-              ? "border-primary bg-primary text-primary-foreground"
-              : "border-hairline text-muted-foreground",
-          )}
-        >
-          Exclude bounces
-        </button>
+        {isGa ? null : (
+          <button
+            onClick={() => setExcludeBounces((v) => !v)}
+            className={cn(
+              "min-h-9 rounded-full border px-3 py-1.5 text-xs font-medium",
+              excludeBounces
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-hairline text-muted-foreground",
+            )}
+          >
+            Exclude bounces
+          </button>
+        )}
       </div>
+
+      <DataNotices notices={data.notices} className="mb-3" />
 
       <p className="mb-3 text-[11px] text-muted-foreground">
         {scope.periodLabel} · updated {new Date(data.freshAt).toLocaleTimeString()}
-        {t.lastEventAt ? ` · last event ${new Date(t.lastEventAt).toLocaleString()}` : ""}
+        {isGa
+          ? " · Google Analytics, whole days in the property's time zone"
+          : t.lastEventAt
+            ? ` · last event ${new Date(t.lastEventAt).toLocaleString()}`
+            : ""}
       </p>
 
-      {!hasData ? (
+      {!hasData && !needsConnect ? (
         <Card className="mb-3">
           <p className="text-sm text-muted-foreground">
-            Collecting data — no visits recorded for this site in this period yet. Install or verify
-            the tracker in the setup guide.
+            {isGa
+              ? "Google Analytics reported no visits for this site in this period. Today's numbers can take a few hours to appear in GA."
+              : "Collecting data — no visits recorded for this site in this period yet. Install or verify the tracker in the setup guide."}
           </p>
         </Card>
       ) : null}
@@ -137,7 +156,11 @@ export function StatsOverview() {
           value={formatCount(t.pageviews)}
           delta={d((x) => x.pageviews)}
         />
-        <MetricTile label="Active sessions" value={formatCount(t.activeSessions)} hint="right now" />
+        <MetricTile
+          label={isGa ? "Active users" : "Active sessions"}
+          value={formatCount(t.activeSessions)}
+          hint={isGa ? "last 30 minutes" : "right now"}
+        />
         <MetricTile
           label="Bounce rate"
           value={formatPct(t.sessions > 0 ? t.bouncedSessions / t.sessions : 0)}
@@ -148,10 +171,12 @@ export function StatsOverview() {
           value={formatDuration(Math.round(t.avgDurationSeconds))}
           delta={d((x) => x.avgDurationSeconds)}
         />
-        <MetricTile
-          label="Median visit"
-          value={formatDuration(Math.round(t.medianDurationSeconds))}
-        />
+        {isGa ? null : (
+          <MetricTile
+            label="Median visit"
+            value={formatDuration(Math.round(t.medianDurationSeconds))}
+          />
+        )}
         <MetricTile
           label="Pages / visit"
           value={t.pagesPerVisit.toFixed(2)}
@@ -161,13 +186,13 @@ export function StatsOverview() {
           label="New vs returning"
           value={`${formatCount(t.newVisitors)} / ${formatCount(t.returningVisitors)}`}
         />
-        <MetricTile label="Unique devices" value={formatCount(t.uniqueDevices)} />
+        {isGa ? null : <MetricTile label="Unique devices" value={formatCount(t.uniqueDevices)} />}
         <MetricTile
-          label="Goal completions"
+          label={isGa ? "Key events" : "Goal completions"}
           value={formatCount(t.goalCompletions)}
           delta={d((x) => x.goalCompletions)}
         />
-        <MetricTile label="JS errors" value={formatCount(t.jsErrors)} />
+        {isGa ? null : <MetricTile label="JS errors" value={formatCount(t.jsErrors)} />}
       </div>
 
       <SectionTitle hint={`${granularity}ly`}>Traffic over time</SectionTitle>
@@ -220,34 +245,38 @@ export function StatsOverview() {
         </div>
       </Card>
 
-      {BREAKDOWNS.map((b) => (
+      {breakdowns.map((b) => (
         <RankedCards key={b.id} title={b.label} rows={data.breakdowns[b.id] ?? []} />
       ))}
 
-      <SectionTitle hint="from tracker telemetry">Site health</SectionTitle>
-      <Card className="space-y-2">
-        <div className="flex items-center justify-between text-sm">
-          <span className="text-muted-foreground">JavaScript errors</span>
-          <span className="font-medium tabular-nums">{formatCount(t.jsErrors)}</span>
-        </div>
-        {Object.keys(t.vitals).length === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            Collecting Web Vitals — measurements appear once visitors load pages with the latest
-            tracker.
-          </p>
-        ) : (
-          Object.entries(t.vitals).map(([name, value]) => (
-            <div key={name} className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">{name}</span>
-              <span className="font-medium tabular-nums">
-                {name === "CLS" ? Number(value).toFixed(3) : `${Math.round(Number(value))} ms`}
-              </span>
+      {isGa ? null : (
+        <>
+          <SectionTitle hint="from tracker telemetry">Site health</SectionTitle>
+          <Card className="space-y-2">
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-muted-foreground">JavaScript errors</span>
+              <span className="font-medium tabular-nums">{formatCount(t.jsErrors)}</span>
             </div>
-          ))
-        )}
-      </Card>
+            {Object.keys(t.vitals).length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                Collecting Web Vitals — measurements appear once visitors load pages with the latest
+                tracker.
+              </p>
+            ) : (
+              Object.entries(t.vitals).map(([name, value]) => (
+                <div key={name} className="flex items-center justify-between text-sm">
+                  <span className="text-muted-foreground">{name}</span>
+                  <span className="font-medium tabular-nums">
+                    {name === "CLS" ? Number(value).toFixed(3) : `${Math.round(Number(value))} ms`}
+                  </span>
+                </div>
+              ))
+            )}
+          </Card>
 
-      <RankedCards title="Recent errors" rows={data.breakdowns.error ?? []} />
+          <RankedCards title="Recent errors" rows={data.breakdowns.error ?? []} />
+        </>
+      )}
     </>
   );
 }
@@ -302,7 +331,9 @@ function RankedCards({ title, rows }: { title: string; rows: BreakdownRow[] }) {
             className="flex min-h-11 w-full items-center justify-center gap-1 border-t border-hairline text-xs font-medium text-muted-foreground"
           >
             {expanded ? "Show less" : `Show all ${rows.length}`}
-            <ChevronDown className={cn("size-3.5 transition-transform", expanded && "rotate-180")} />
+            <ChevronDown
+              className={cn("size-3.5 transition-transform", expanded && "rotate-180")}
+            />
           </button>
         ) : null}
       </div>
@@ -310,15 +341,7 @@ function RankedCards({ title, rows }: { title: string; rows: BreakdownRow[] }) {
   );
 }
 
-function RankedRow({
-  row,
-  index,
-  max,
-}: {
-  row: BreakdownRow;
-  index: number;
-  max: number;
-}) {
+function RankedRow({ row, index, max }: { row: BreakdownRow; index: number; max: number }) {
   const value = row.pageviews || row.sessions;
   const widthPct = (value / max) * 100;
   const variant = value > 3 ? "active" : value >= 1 ? "medium" : "inactive";
@@ -365,7 +388,7 @@ function RankedRow({
         >
           <div
             className="flex items-center justify-between gap-3 px-4 py-3"
-            style={{ width: `${100 / widthPct * 100}%` }}
+            style={{ width: `${(100 / widthPct) * 100}%` }}
           >
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{label}</p>

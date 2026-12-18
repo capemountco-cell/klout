@@ -9,6 +9,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import type { Database } from "@/integrations/supabase/types";
 
+import type { DataNotice, DataSource } from "./data-source";
+
 type DB = SupabaseClient<Database>;
 
 export type Granularity = "hour" | "day" | "month";
@@ -78,7 +80,7 @@ export const DIMENSIONS = [
 
 export type Dimension = (typeof DIMENSIONS)[number];
 
-const EMPTY_TOTALS: Totals = {
+export const EMPTY_TOTALS: Totals = {
   visitors: 0,
   sessions: 0,
   pageviews: 0,
@@ -215,6 +217,8 @@ export type StatsPayload = {
   series: SeriesPoint[];
   breakdowns: Record<Dimension, BreakdownRow[]>;
   freshAt: string;
+  source: DataSource;
+  notices: DataNotice[];
 };
 
 export async function loadStats(db: DB, scope: StatsScope): Promise<StatsPayload> {
@@ -241,6 +245,8 @@ export async function loadStats(db: DB, scope: StatsScope): Promise<StatsPayload
     series,
     breakdowns: map,
     freshAt: new Date().toISOString(),
+    source: "tracker",
+    notices: [],
   };
 }
 
@@ -260,6 +266,12 @@ export type LiveSnapshot = {
   countries: { key: string; count: number }[];
   devices: { key: string; count: number }[];
   feed: { type: string; label: string; at: string }[];
+  /** Event names in the window (GA only; the tracker shows a feed instead). */
+  events: { key: string; count: number }[];
+  /** How far back the "active" counts look. */
+  windowMinutes: number;
+  source: DataSource;
+  notices: DataNotice[];
 };
 
 export async function loadLive(db: DB, siteIds: string[]): Promise<LiveSnapshot> {
@@ -292,5 +304,9 @@ export async function loadLive(db: DB, siteIds: string[]): Promise<LiveSnapshot>
       label: String(r["label"] ?? "event"),
       at: String(r["at"]),
     })),
+    events: [],
+    windowMinutes: 5,
+    source: "tracker",
+    notices: [],
   };
 }

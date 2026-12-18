@@ -3,6 +3,8 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
+import type { DataNotice, DataSource } from "./data-source";
+
 const scopeSchema = z.object({
   siteIds: z.array(z.string().uuid()).min(1).max(50),
   from: z.string().datetime(),
@@ -15,6 +17,34 @@ export const getDashboard = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => scopeSchema.parse(input))
   .handler(async ({ data, context }) => {
     const a = await import("./analytics.server");
+    const src = await import("./sources.server");
+    const split = await src.splitSites(context.supabase, data.siteIds);
+
+    if (split.ga.length > 0) {
+      const g = await import("./ga4-reports.server");
+      const extra = split.legacy.length > 0 ? [src.legacyExcludedNotice(split.legacy.length)] : [];
+      const r = await src.withGa(
+        split.ga,
+        (run) => g.gaRevenue(run, split.ga, data),
+        (notice) => g.emptyRevenue(split.currency, [notice]),
+      );
+      return {
+        summary: r.summary,
+        previous: r.previous,
+        deltas: a.deltas(r.summary, r.previous),
+        series: r.series,
+        sources: r.sources,
+        campaigns: r.campaigns,
+        landings: r.landings,
+        referrers: r.referrers,
+        countries: r.countries,
+        devices: r.devices,
+        insights: a.buildInsights(r.summary, r.previous, r.sources, r.landings),
+        source: "ga4" as DataSource,
+        notices: [...extra, ...r.notices],
+      };
+    }
+
     const previousScope = a.comparePeriod(data);
     const [purchases, sessions, prevPurchases, prevSessions] = await Promise.all([
       a.fetchPurchases(context.supabase, data),
@@ -40,6 +70,8 @@ export const getDashboard = createServerFn({ method: "POST" })
       countries: a.breakdown("country", purchases, sessions, data.model).slice(0, 12),
       devices: a.breakdown("device", purchases, sessions, data.model),
       insights: a.buildInsights(summary, previous, sources, landings),
+      source: "tracker" as DataSource,
+      notices: [] as DataNotice[],
     };
   });
 

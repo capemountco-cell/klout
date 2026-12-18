@@ -12,12 +12,7 @@ import {
 import { Delta } from "@/components/data-bits";
 import { Checkbox } from "@/components/ui/checkbox";
 import { deltaPct } from "@/lib/metrics";
-import {
-  formatMetric,
-  metricDef,
-  metricValue,
-  type MetricId,
-} from "@/lib/portfolio-metrics";
+import { formatMetric, metricDef, metricValue, type MetricId } from "@/lib/portfolio-metrics";
 import type { PortfolioPoint } from "@/lib/portfolio.server";
 import { siteMetricValue, surgeRatio, type SiteState, type SiteStats } from "@/lib/site-state";
 import { cn } from "@/lib/utils";
@@ -34,7 +29,7 @@ const ACCENT: Record<SiteState["state"], string> = {
 
 const HEALTH_COPY: Record<string, { label: string; hint: string }> = {
   not_installed: { label: "Not installed", hint: "Add the tracker snippet to start collecting" },
-  collecting: { label: "Collecting data", hint: "Waiting for the first event" },
+  collecting: { label: "Collecting data", hint: "No visits reported yet" },
   disconnected: { label: "Tracker disconnected", hint: "No events received in 30 days" },
 };
 
@@ -128,7 +123,13 @@ export function Sparkline({
       aria-label={`30-day ${metricDef(metric).short} trend`}
     >
       <path d={area} fill={color} fillOpacity={0.12} />
-      <path d={path} fill="none" stroke={color} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+      <path
+        d={path}
+        fill="none"
+        stroke={color}
+        strokeWidth={1.5}
+        vectorEffect="non-scaling-stroke"
+      />
     </svg>
   );
 }

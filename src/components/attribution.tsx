@@ -6,6 +6,14 @@ import { cn } from "@/lib/utils";
 
 const MODELS: AttributionModel[] = ["first_touch", "last_non_direct"];
 
+/** What each model means when the numbers come from Google Analytics. */
+const GA_EXPLAINERS: Record<AttributionModel, string> = {
+  first_touch:
+    "From Google Analytics: revenue is credited to the source that first brought each user to the site (GA's first user source).",
+  last_non_direct:
+    "From Google Analytics: revenue is credited to each session's source. GA already gives a direct visit the source of the user's last non-direct click.",
+};
+
 /** Compact segmented toggle used in the app header. */
 export function AttributionChip() {
   const scope = useScope();
@@ -57,7 +65,9 @@ export function AttributionNote({ className }: { className?: string }) {
         </div>
       </div>
       <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-        {ATTRIBUTION_EXPLAINERS[scope.model]}
+        {scope.activeSites.some((site) => site.gaPropertyId)
+          ? GA_EXPLAINERS[scope.model]
+          : ATTRIBUTION_EXPLAINERS[scope.model]}
       </p>
     </div>
   );

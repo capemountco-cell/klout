@@ -8,6 +8,7 @@ import { AttributionNote } from "@/components/attribution";
 import { ExplainButton } from "@/components/attribution-trace";
 import { Loading } from "@/components/data-bits";
 import { DimensionCard } from "@/components/dimension-card";
+import { DataNotices } from "@/components/google-connect";
 import { MetricStrip } from "@/components/metric-strip";
 import { ShareButton } from "@/components/share-sheet";
 import { TrendChart } from "@/components/trend-chart";
@@ -63,6 +64,9 @@ function DashboardPage() {
   });
 
   const currency = data?.summary.currency ?? scope.currency;
+  // GA reports aggregates, never individual purchases, so a purchase-by-
+  // purchase attribution trace isn't possible for GA sites.
+  const isGa = data?.source === "ga4";
 
   return (
     <AppShell
@@ -75,6 +79,8 @@ function DashboardPage() {
         <Loading rows={4} />
       ) : (
         <>
+          <DataNotices notices={data.notices} className="mb-3" />
+
           <MetricStrip
             metrics={DASHBOARD_METRICS}
             summary={data.summary}
@@ -93,10 +99,12 @@ function DashboardPage() {
               </div>
               <div className="flex items-center gap-2">
                 <ShareButton />
-                <ExplainButton
-                  target={{ kind: "total" }}
-                  label="Explain how total revenue is attributed"
-                />
+                {isGa ? null : (
+                  <ExplainButton
+                    target={{ kind: "total" }}
+                    label="Explain how total revenue is attributed"
+                  />
+                )}
               </div>
             </div>
             <TrendChart
@@ -154,12 +162,12 @@ function DashboardPage() {
             {DIMENSIONS.map((d) => (
               <DimensionCard
                 key={d.id}
-                title={d.title}
+                title={isGa && d.id === "referrers" ? "Source / medium" : d.title}
                 rows={data[d.id]}
                 currency={currency}
                 expanded={expanded === d.id}
                 onToggleExpand={() => setExpanded((e) => (e === d.id ? null : d.id))}
-                {...(d.explain
+                {...(d.explain && !isGa
                   ? { onExplain: (key: string) => ({ dimension: d.explain, key }) }
                   : {})}
               />

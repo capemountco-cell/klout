@@ -3,6 +3,15 @@ import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
+import type { DataNotice, DataSource } from "./data-source";
+import type { RichInsight } from "./insights.server";
+
+export type InsightsPayload = {
+  source: DataSource;
+  notices: DataNotice[];
+  insights: RichInsight[];
+};
+
 const windowSchema = z.object({
   siteIds: z.array(z.string().uuid()).min(1).max(50),
   from: z.string().datetime(),
@@ -20,7 +29,19 @@ export const getStats = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => statsSchema.parse(input))
   .handler(async ({ data, context }) => {
     const s = await import("./stats.server");
-    return s.loadStats(context.supabase, data);
+    const src = await import("./sources.server");
+    const split = await src.splitSites(context.supabase, data.siteIds);
+    if (split.ga.length === 0) return s.loadStats(context.supabase, data);
+
+    const g = await import("./ga4-reports.server");
+    const ga = await src.withGa(
+      split.ga,
+      (run) => g.gaStats(run, split.ga, data),
+      (notice) => g.emptyStats(data, [notice]),
+    );
+    if (split.legacy.length === 0) return ga;
+    const legacy = await s.loadStats(context.supabase, { ...data, siteIds: split.legacy });
+    return g.mergeStats([ga, legacy]);
   });
 
 export const getLive = createServerFn({ method: "POST" })
@@ -30,7 +51,19 @@ export const getLive = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const s = await import("./stats.server");
-    return s.loadLive(context.supabase, data.siteIds);
+    const src = await import("./sources.server");
+    const split = await src.splitSites(context.supabase, data.siteIds);
+    if (split.ga.length === 0) return s.loadLive(context.supabase, data.siteIds);
+
+    const g = await import("./ga4-reports.server");
+    const ga = await src.withGa(
+      split.ga,
+      (run) => g.gaLive(run, split.ga),
+      (notice) => g.emptyLive(split.currency, [notice]),
+    );
+    if (split.legacy.length === 0) return ga;
+    const legacy = await s.loadLive(context.supabase, split.legacy);
+    return g.mergeLive([ga, legacy]);
   });
 
 export const getRichInsights = createServerFn({ method: "POST" })
@@ -44,10 +77,61 @@ export const getRichInsights = createServerFn({ method: "POST" })
       })
       .parse(input),
   )
-  .handler(async ({ data, context }) => {
+  .handler(async ({ data, context }): Promise<InsightsPayload> => {
     const a = await import("./analytics.server");
     const s = await import("./stats.server");
     const i = await import("./insights.server");
+    const src = await import("./sources.server");
+
+    const split = await src.splitSites(context.supabase, data.siteIds);
+    if (split.ga.length > 0) {
+      const g = await import("./ga4-reports.server");
+      const extra = split.legacy.length > 0 ? [src.legacyExcludedNotice(split.legacy.length)] : [];
+      return src.withGa<InsightsPayload>(
+        split.ga,
+        async (run) => {
+          const win = { from: data.from, to: data.to };
+          const [revenue, stats, goals] = await Promise.all([
+            g.gaRevenue(run, split.ga, { ...win, model: data.model }),
+            g.gaStats(run, split.ga, {
+              siteIds: data.siteIds,
+              ...win,
+              granularity: "day",
+              excludeBounces: false,
+              compare: "previous",
+            }),
+            g.gaGoals(run, split.ga, win),
+          ]);
+          const b = stats.breakdowns;
+          return {
+            source: "ga4",
+            notices: [...extra, ...stats.notices, ...revenue.notices],
+            insights: i.buildRichInsights({
+              siteLabel: data.siteLabel,
+              periodLabel: data.periodLabel,
+              currency: revenue.summary.currency,
+              summary: revenue.summary,
+              previous: revenue.previous,
+              sources: revenue.sources,
+              landings: revenue.landings,
+              campaigns: revenue.campaigns,
+              totals: stats.totals,
+              comparison: stats.comparison,
+              pages: b.page,
+              entries: b.entry,
+              exits: [],
+              channels: b.channel,
+              devices: b.device,
+              browsers: b.browser,
+              visitorTypes: b.visitor_type,
+              goals,
+              funnels: [],
+            }),
+          };
+        },
+        (notice) => ({ source: "ga4", notices: [notice, ...extra], insights: [] }),
+      );
+    }
 
     const scope = {
       siteIds: data.siteIds,
@@ -91,7 +175,7 @@ export const getRichInsights = createServerFn({ method: "POST" })
     const summary = a.summarize(purchases, sessions);
     const previous = a.summarize(prevPurchases, prevSessions);
 
-    return i.buildRichInsights({
+    const insights = i.buildRichInsights({
       siteLabel: data.siteLabel,
       periodLabel: data.periodLabel,
       currency: summary.currency,
@@ -125,4 +209,5 @@ export const getRichInsights = createServerFn({ method: "POST" })
         })),
       })),
     });
+    return { source: "tracker", notices: [], insights };
   });

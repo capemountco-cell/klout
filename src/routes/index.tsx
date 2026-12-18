@@ -17,25 +17,30 @@ export const Route = createFileRoute("/")({
 });
 
 const POINTS = [
-  ["Revenue per visitor", "Every channel ranked by the money it actually produced."],
-  ["First & last-touch", "Switch attribution models without re-instrumenting anything."],
-  ["Insights & live", "See the exact chronological path each buyer took to checkout and watch visitors and purchases land in real time."],
+  [
+    "Your Google Analytics, clearer",
+    "Connect once with read-only access. Nothing to install — the numbers are Google's own.",
+  ],
+  [
+    "Revenue per visitor",
+    "Every channel, campaign and landing page ranked by the money it actually produced.",
+  ],
+  [
+    "Insights & live",
+    "Plain-language findings on what to fix next, plus realtime visitors across every site.",
+  ],
 ] as const;
 
 function Landing() {
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background">
       <header className="flex shrink-0 items-center justify-center px-5 pb-2 pt-[calc(3rem+env(safe-area-inset-top))]">
-        <img
-          src={logoAsset.url}
-          alt={`${brand.name} logo`}
-          className="h-8 w-auto rounded-md"
-        />
+        <img src={logoAsset.url} alt={`${brand.name} logo`} className="h-8 w-auto rounded-md" />
       </header>
 
       <div className="mx-auto flex w-full max-w-3xl min-h-0 flex-1 flex-col justify-center px-5 pb-[calc(1rem+env(safe-area-inset-bottom))]">
         <h1 className="text-[clamp(24px,7vw,34px)] font-semibold leading-[1.1] tracking-tight">
-          Analytics that answers one question: what made money?
+          Google Analytics that answers one question: what made money?
         </h1>
         <p className="mt-3 text-[clamp(13px,3.6vw,16px)] leading-snug text-muted-foreground">
           {brand.description}
@@ -70,4 +75,3 @@ function Landing() {
     </div>
   );
 }
-

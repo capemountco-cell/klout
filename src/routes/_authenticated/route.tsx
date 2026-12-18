@@ -2,6 +2,7 @@ import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 
+import { useGoogleReturnToast } from "@/components/google-connect";
 import { supabase } from "@/integrations/supabase/client";
 import { ensureSession } from "@/lib/device-session";
 import { ScopeProvider } from "@/lib/scope";
@@ -19,6 +20,7 @@ export const Route = createFileRoute("/_authenticated")({
 });
 
 function AuthenticatedLayout() {
+  useGoogleReturnToast();
   const fetchWorkspace = useServerFn(getWorkspace);
   const { data, isPending, error } = useQuery({
     queryKey: ["workspace"],

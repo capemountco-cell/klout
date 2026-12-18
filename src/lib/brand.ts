@@ -8,9 +8,9 @@ export const brand = {
   name: "Klout",
   /** Single-character mark used in avatars / dock. */
   mark: "K",
-  tagline: "Revenue-first web analytics",
+  tagline: "Google Analytics, made readable",
   description:
-    "See what produced revenue, where revenue is leaking, and what to do next — on your phone.",
+    "Connect Google Analytics and see what produced revenue, where it's leaking and what to do next — on your phone.",
   /** Query param + storage prefix, keeps URLs brand-neutral if renamed. */
   storagePrefix: "rv",
   /** Tracker script filename served from /public. */

@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 
 import { Card, Loading, MetricTile, SectionTitle } from "@/components/data-bits";
+import { DataNotices } from "@/components/google-connect";
 import { getLive } from "@/lib/stats.functions";
 import { formatCount, formatMoney } from "@/lib/metrics";
 import { useScope } from "@/lib/scope";
@@ -22,7 +23,8 @@ export function LiveView() {
     queryKey: ["live", scope.siteIds.join(",")],
     queryFn: () => fetchLive({ data: { siteIds: scope.siteIds } }),
     enabled: scope.siteIds.length > 0,
-    refetchInterval: 10_000,
+    // GA's realtime API has its own quota, so GA sites poll less often.
+    refetchInterval: (query) => (query.state.data?.source === "tracker" ? 10_000 : 30_000),
     refetchIntervalInBackground: false,
     // Keep the previous snapshot on screen so the page never flashes empty.
     placeholderData: (prev) => prev,
@@ -30,27 +32,47 @@ export function LiveView() {
 
   if (isPending || !data) return <Loading rows={4} />;
 
+  const isGa = data.source === "ga4";
+  const empty = `Nothing in the last ${data.windowMinutes} minutes.`;
+
   return (
     <>
       <p className="mb-3 rounded-xl bg-muted p-2.5 text-[11px] text-muted-foreground">
-        Realtime — the last 5 minutes of activity, independent of the selected date range.
-        Refreshes every 10 seconds.
+        {isGa
+          ? "Realtime from Google Analytics — active users in the last 30 minutes, independent of the selected date range. Refreshes every 30 seconds."
+          : "Realtime — the last 5 minutes of activity, independent of the selected date range. Refreshes every 10 seconds."}
       </p>
 
+      <DataNotices notices={data.notices} className="mb-3" />
+
       <div className="grid grid-cols-2 gap-3">
-        <MetricTile label="Active visitors" value={formatCount(data.activeVisitors)} emphasis />
-        <MetricTile label="Active sessions" value={formatCount(data.activeSessions)} />
+        <MetricTile
+          label={isGa ? "Active users" : "Active visitors"}
+          value={formatCount(data.activeVisitors)}
+          {...(isGa ? { hint: "last 30 minutes" } : {})}
+          emphasis
+        />
+        {isGa ? null : (
+          <MetricTile label="Active sessions" value={formatCount(data.activeSessions)} />
+        )}
         <MetricTile label="Views / 5 min" value={formatCount(data.views5)} />
         <MetricTile label="Events / 5 min" value={formatCount(data.events5)} />
-        <MetricTile label="Goals / 5 min" value={formatCount(data.goals5)} />
         <MetricTile
-          label="Revenue / 30 min"
-          value={formatMoney(data.revenueMinor, data.currency, { compact: true })}
-          hint={`${formatCount(data.purchaseCount)} purchases`}
+          label={isGa ? "Key events / 5 min" : "Goals / 5 min"}
+          value={formatCount(data.goals5)}
         />
+        {isGa ? null : (
+          <MetricTile
+            label="Revenue / 30 min"
+            value={formatMoney(data.revenueMinor, data.currency, { compact: true })}
+            hint={`${formatCount(data.purchaseCount)} purchases`}
+          />
+        )}
       </div>
 
-      <SectionTitle hint="last 30 minutes">Live traffic</SectionTitle>
+      <SectionTitle hint={isGa ? "views per minute, last 30 minutes" : "last 30 minutes"}>
+        Live traffic
+      </SectionTitle>
       <Card className="px-2 pb-2 pt-4">
         <div className="h-32 w-full">
           <ResponsiveContainer width="100%" height="100%">
@@ -92,38 +114,66 @@ export function LiveView() {
         </div>
       </Card>
 
-      <CountList title="Current pages" rows={data.pages} />
-      <CountList title="Current referrers" rows={data.referrers} />
-      <CountList title="Current campaigns" rows={data.campaigns} />
-      <CountList title="Active countries" rows={data.countries} />
-      <CountList title="Devices" rows={data.devices} />
+      {isGa ? (
+        <>
+          <CountList title="Current pages" hint="by page title" rows={data.pages} empty={empty} />
+          <CountList title="Active countries" rows={data.countries} empty={empty} />
+          <CountList title="Devices" rows={data.devices} empty={empty} />
+          <CountList title="Top events" rows={data.events} empty={empty} />
+        </>
+      ) : (
+        <>
+          <CountList title="Current pages" rows={data.pages} empty={empty} />
+          <CountList title="Current referrers" rows={data.referrers} empty={empty} />
+          <CountList title="Current campaigns" rows={data.campaigns} empty={empty} />
+          <CountList title="Active countries" rows={data.countries} empty={empty} />
+          <CountList title="Devices" rows={data.devices} empty={empty} />
+        </>
+      )}
 
-      <SectionTitle hint="sanitized">Recent activity</SectionTitle>
-      <Card className="divide-y divide-hairline p-0">
-        {data.feed.length === 0 ? (
-          <p className="p-4 text-center text-sm text-muted-foreground">Quiet at the moment.</p>
-        ) : (
-          data.feed.map((event, i) => (
-            <div key={`${event.at}-${i}`} className="flex items-center justify-between gap-3 px-4 py-2.5">
-              <span className="min-w-0 flex-1 truncate text-sm">{event.label}</span>
-              <span className="shrink-0 text-[11px] text-muted-foreground">
-                {event.type} · {timeAgo(event.at)}
-              </span>
-            </div>
-          ))
-        )}
-      </Card>
+      {isGa ? null : (
+        <>
+          <SectionTitle hint="sanitized">Recent activity</SectionTitle>
+          <Card className="divide-y divide-hairline p-0">
+            {data.feed.length === 0 ? (
+              <p className="p-4 text-center text-sm text-muted-foreground">Quiet at the moment.</p>
+            ) : (
+              data.feed.map((event, i) => (
+                <div
+                  key={`${event.at}-${i}`}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5"
+                >
+                  <span className="min-w-0 flex-1 truncate text-sm">{event.label}</span>
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                    {event.type} · {timeAgo(event.at)}
+                  </span>
+                </div>
+              ))
+            )}
+          </Card>
+        </>
+      )}
     </>
   );
 }
 
-function CountList({ title, rows }: { title: string; rows: { key: string; count: number }[] }) {
+function CountList({
+  title,
+  hint,
+  rows,
+  empty,
+}: {
+  title: string;
+  hint?: string;
+  rows: { key: string; count: number }[];
+  empty: string;
+}) {
   return (
     <>
-      <SectionTitle>{title}</SectionTitle>
+      <SectionTitle {...(hint ? { hint } : {})}>{title}</SectionTitle>
       <Card className="divide-y divide-hairline p-0">
         {rows.length === 0 ? (
-          <p className="p-4 text-center text-sm text-muted-foreground">Nothing in the last 5 minutes.</p>
+          <p className="p-4 text-center text-sm text-muted-foreground">{empty}</p>
         ) : (
           rows.map((row) => (
             <div key={row.key} className="flex items-center justify-between gap-3 px-4 py-2.5">

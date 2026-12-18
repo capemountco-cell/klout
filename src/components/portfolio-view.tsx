@@ -67,6 +67,7 @@ import {
 } from "@/lib/portfolio-views.functions";
 import { getPortfolio } from "@/lib/portfolio.functions";
 import type { PortfolioSite } from "@/lib/portfolio.server";
+import { SiteGaLink } from "@/components/google-connect";
 import { openAddWebsite } from "@/lib/add-website";
 import { useScope } from "@/lib/scope";
 import { classifySite, rankPortfolio, trackerHealth, type SiteStats } from "@/lib/site-state";
@@ -329,7 +330,10 @@ export function PortfolioView({
         case "health": {
           const h = (id: string, hasKey: boolean) =>
             HEALTH_ORDER[trackerHealth(statsById.get(id)!, hasKey)];
-          return h(a.id, Boolean(a.publicKey)) - h(b.id, Boolean(b.publicKey));
+          return (
+            h(a.id, Boolean(a.publicKey || a.gaPropertyId)) -
+            h(b.id, Boolean(b.publicKey || b.gaPropertyId))
+          );
         }
         case "recent_event":
           return (
@@ -663,7 +667,7 @@ export function PortfolioView({
               const row = rowsBySite.get(site.id);
               const state = classifySite({
                 stats,
-                hasKey: Boolean(site.publicKey),
+                hasKey: Boolean(site.publicKey || site.gaPropertyId),
                 metric,
                 ranking: ranking.get(site.id),
                 siteName: site.name,
@@ -847,7 +851,11 @@ export function PortfolioView({
         <DrawerContent>
           <DrawerHeader className="text-left">
             <DrawerTitle>{settingsSite?.domain ?? settingsSite?.name}</DrawerTitle>
-            <DrawerDescription>Tracker health, install details and tags.</DrawerDescription>
+            <DrawerDescription>
+              {settingsSite?.gaPropertyId
+                ? "Google Analytics property and tags."
+                : "Data source, tracker health and tags."}
+            </DrawerDescription>
           </DrawerHeader>
           {settingsSite ? (
             <div className="space-y-3 px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
@@ -861,20 +869,35 @@ export function PortfolioView({
                 Open analytics
               </Button>
 
-              <div className="rounded-xl border border-hairline p-3 text-xs">
-                <p className="font-semibold">Tracker health</p>
-                <p className="mt-1 text-muted-foreground">
-                  {statsById.get(settingsSite.id)?.lastEventAt
-                    ? `Last event ${new Date(statsById.get(settingsSite.id)!.lastEventAt!).toLocaleString()}`
-                    : "No events received yet"}
-                </p>
-                <p className="text-muted-foreground">
-                  {statsById.get(settingsSite.id)?.events30 ?? 0} events in the last 30 days ·{" "}
-                  {settingsSite.currency}
-                </p>
-              </div>
+              <SiteGaLink
+                siteId={settingsSite.id}
+                propertyId={settingsSite.gaPropertyId}
+                propertyName={settingsSite.gaPropertyName}
+                readOnly={readOnly}
+              />
 
-              {settingsSite.publicKey ? (
+              {rowsBySite.get(settingsSite.id)?.notice ? (
+                <p className="rounded-xl bg-negative-soft p-3 text-xs">
+                  {rowsBySite.get(settingsSite.id)!.notice}
+                </p>
+              ) : null}
+
+              {settingsSite.gaPropertyId ? null : (
+                <div className="rounded-xl border border-hairline p-3 text-xs">
+                  <p className="font-semibold">Tracker health</p>
+                  <p className="mt-1 text-muted-foreground">
+                    {statsById.get(settingsSite.id)?.lastEventAt
+                      ? `Last event ${new Date(statsById.get(settingsSite.id)!.lastEventAt!).toLocaleString()}`
+                      : "No events received yet"}
+                  </p>
+                  <p className="text-muted-foreground">
+                    {statsById.get(settingsSite.id)?.events30 ?? 0} events in the last 30 days ·{" "}
+                    {settingsSite.currency}
+                  </p>
+                </div>
+              )}
+
+              {settingsSite.publicKey && !settingsSite.gaPropertyId ? (
                 <div className="space-y-2">
                   <p className="text-xs font-semibold">Install snippet</p>
                   <button
