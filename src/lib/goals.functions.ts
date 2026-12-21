@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { assertValidSteps, stepSchema } from "./funnel-steps";
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireSupabaseAuth } from "@/lib/supabase/auth-middleware";
 
 const ruleSchema = z.object({
   matchType: z.enum(["path", "event"]).default("path"),
@@ -23,7 +23,7 @@ export const createGoal = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { data: goal, error } = await context.supabase
-      .from("goals")
+      .from("klout_goals")
       .insert({
         site_id: data.siteId,
         name: data.name,
@@ -33,7 +33,7 @@ export const createGoal = createServerFn({ method: "POST" })
       .single();
     if (error || !goal) throw new Error(error?.message ?? "Could not create goal");
 
-    const { error: ruleError } = await context.supabase.from("goal_rules").insert(
+    const { error: ruleError } = await context.supabase.from("klout_goal_rules").insert(
       data.rules.map((r) => ({
         goal_id: goal.id,
         match_type: r.matchType,
@@ -49,8 +49,8 @@ export const deleteGoal = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
-    await context.supabase.from("goal_rules").delete().eq("goal_id", data.id);
-    const { error } = await context.supabase.from("goals").delete().eq("id", data.id);
+    await context.supabase.from("klout_goal_rules").delete().eq("goal_id", data.id);
+    const { error } = await context.supabase.from("klout_goals").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
@@ -69,13 +69,13 @@ export const createFunnel = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     assertValidSteps(data.steps);
     const { data: funnel, error } = await context.supabase
-      .from("funnels")
+      .from("klout_funnels")
       .insert({ site_id: data.siteId, name: data.name })
       .select("id")
       .single();
     if (error || !funnel) throw new Error(error?.message ?? "Could not create funnel");
 
-    const { error: stepError } = await context.supabase.from("funnel_steps").insert(
+    const { error: stepError } = await context.supabase.from("klout_funnel_steps").insert(
       data.steps.map((s, i) => ({
         funnel_id: funnel.id,
         position: i + 1,
@@ -104,13 +104,13 @@ export const updateFunnel = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     assertValidSteps(data.steps);
     const { error: nameError } = await context.supabase
-      .from("funnels")
+      .from("klout_funnels")
       .update({ name: data.name })
       .eq("id", data.id);
     if (nameError) throw new Error(nameError.message);
 
-    await context.supabase.from("funnel_steps").delete().eq("funnel_id", data.id);
-    const { error: stepError } = await context.supabase.from("funnel_steps").insert(
+    await context.supabase.from("klout_funnel_steps").delete().eq("funnel_id", data.id);
+    const { error: stepError } = await context.supabase.from("klout_funnel_steps").insert(
       data.steps.map((s, i) => ({
         funnel_id: data.id,
         position: i + 1,
@@ -141,7 +141,7 @@ export const previewSteps = createServerFn({ method: "POST" })
     const { makeStepMatcher } = await import("./metrics");
     const since = new Date(Date.now() - data.days * 86_400_000).toISOString();
     const { data: events } = await context.supabase
-      .from("events")
+      .from("klout_events")
       .select("visitor_id, path, name")
       .eq("site_id", data.siteId)
       .gte("occurred_at", since)
@@ -173,8 +173,8 @@ export const deleteFunnel = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
-    await context.supabase.from("funnel_steps").delete().eq("funnel_id", data.id);
-    const { error } = await context.supabase.from("funnels").delete().eq("id", data.id);
+    await context.supabase.from("klout_funnel_steps").delete().eq("funnel_id", data.id);
+    const { error } = await context.supabase.from("klout_funnels").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
@@ -188,13 +188,13 @@ export const listDefinitions = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const [{ data: goals }, { data: funnels }] = await Promise.all([
       context.supabase
-        .from("goals")
-        .select("id, name, kind, site_id, goal_rules(match_type, operator, value)")
+        .from("klout_goals")
+        .select("id, name, kind, site_id, goal_rules:klout_goal_rules(match_type, operator, value)")
         .in("site_id", data.siteIds)
         .order("created_at", { ascending: true }),
       context.supabase
-        .from("funnels")
-        .select("id, name, site_id, funnel_steps(id, position, kind, operator, value, label)")
+        .from("klout_funnels")
+        .select("id, name, site_id, funnel_steps:klout_funnel_steps(id, position, kind, operator, value, label)")
         .in("site_id", data.siteIds)
         .order("created_at", { ascending: true }),
     ]);
@@ -236,23 +236,23 @@ export const getSiteStatus = createServerFn({ method: "POST" })
     const since = new Date(Date.now() - 30 * 60_000).toISOString();
     const [site, recent, total, purchases] = await Promise.all([
       context.supabase
-        .from("sites")
+        .from("klout_sites")
         .select("id, name, last_event_at")
         .eq("id", data.siteId)
         .maybeSingle(),
       context.supabase
-        .from("events")
+        .from("klout_events")
         .select("type, path, name, occurred_at")
         .eq("site_id", data.siteId)
         .gte("occurred_at", since)
         .order("occurred_at", { ascending: false })
         .limit(20),
       context.supabase
-        .from("events")
+        .from("klout_events")
         .select("id", { count: "exact", head: true })
         .eq("site_id", data.siteId),
       context.supabase
-        .from("purchases")
+        .from("klout_purchases")
         .select("amount_minor, currency, external_order_id, occurred_at")
         .eq("site_id", data.siteId)
         .order("occurred_at", { ascending: false })

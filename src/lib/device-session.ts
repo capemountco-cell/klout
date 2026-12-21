@@ -1,9 +1,9 @@
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/supabase/client";
 
 /**
- * No-account access model: every browser gets an anonymous session automatically.
- * A workspace can optionally be "claimed" with a handle + PIN so it can be
- * restored on another device. No email is ever required.
+ * Access model: a workspace is opened with a handle + PIN. No email is ever
+ * required — the handle maps to a synthetic, non-deliverable address used only
+ * by Supabase auth.
  */
 
 export const PIN_LENGTH = 6;
@@ -29,11 +29,12 @@ export function isValidPin(pin: string): boolean {
   return new RegExp(`^\\d{${PIN_LENGTH}}$`).test(pin);
 }
 
-/** Returns the current session, creating an anonymous one when needed. */
-export async function ensureSession() {
+/** The current session, or null when this browser has not signed in yet. */
+export async function currentSession() {
   const { data } = await supabase.auth.getSession();
-  if (data.session) return data.session;
-  const { data: created, error } = await supabase.auth.signInAnonymously();
-  if (error) throw error;
-  return created.session;
+  return data.session ?? null;
+}
+
+export function handleFromEmail(email: string | null | undefined): string | null {
+  return email?.endsWith("@device.local") ? email.slice(0, -"@device.local".length) : null;
 }

@@ -40,10 +40,10 @@ export const Route = createFileRoute("/api/public/revenue")({
 
         if (!rateLimit(`revenue:${body.key}`, 120)) return json({ error: "rate limited" }, 429);
 
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { supabaseAdmin } = await import("@/lib/supabase/client.server");
         const { data: keyRow } = await supabaseAdmin
-          .from("tracking_keys")
-          .select("site_id, secret_hash, revoked_at, sites!inner(id, workspace_id, currency)")
+          .from("klout_tracking_keys")
+          .select("site_id, secret_hash, revoked_at, sites:klout_sites!inner(id, workspace_id, currency)")
           .eq("public_key", body.key)
           .maybeSingle();
 
@@ -59,7 +59,7 @@ export const Route = createFileRoute("/api/public/revenue")({
 
         // Idempotency: (site, external order id) is unique.
         const { data: existing } = await supabaseAdmin
-          .from("purchases")
+          .from("klout_purchases")
           .select("id")
           .eq("site_id", site.id)
           .eq("external_order_id", body.orderId)
@@ -70,7 +70,7 @@ export const Route = createFileRoute("/api/public/revenue")({
         let visitorId: string | null = null;
         if (body.anonId) {
           const { data: visitor } = await supabaseAdmin
-            .from("visitors")
+            .from("klout_visitors")
             .select("id")
             .eq("site_id", site.id)
             .eq("anon_id", body.anonId)
@@ -81,7 +81,7 @@ export const Route = createFileRoute("/api/public/revenue")({
         let customerId: string | null = null;
         if (body.externalCustomerId) {
           const { data: customer } = await supabaseAdmin
-            .from("customers")
+            .from("klout_customers")
             .upsert(
               {
                 site_id: site.id,
@@ -97,7 +97,7 @@ export const Route = createFileRoute("/api/public/revenue")({
           visitorId = visitorId ?? customer?.visitor_id ?? null;
           if (customer) {
             await supabaseAdmin
-              .from("customers")
+              .from("klout_customers")
               .update({ ltv_minor: Number(customer.ltv_minor) + body.amountMinor })
               .eq("id", customer.id);
           }
@@ -116,7 +116,7 @@ export const Route = createFileRoute("/api/public/revenue")({
 
         if (visitorId) {
           const { data: visitor } = await supabaseAdmin
-            .from("visitors")
+            .from("klout_visitors")
             .select(
               "first_source, first_medium, first_campaign, last_source, last_medium, last_campaign, first_landing_path, last_landing_path",
             )
@@ -136,7 +136,7 @@ export const Route = createFileRoute("/api/public/revenue")({
             };
           }
           const { data: session } = await supabaseAdmin
-            .from("sessions")
+            .from("klout_sessions")
             .select("id")
             .eq("visitor_id", visitorId)
             .order("started_at", { ascending: false })
@@ -146,7 +146,7 @@ export const Route = createFileRoute("/api/public/revenue")({
         }
 
         const { data: purchase, error } = await supabaseAdmin
-          .from("purchases")
+          .from("klout_purchases")
           .insert({
             site_id: site.id,
             customer_id: customerId,

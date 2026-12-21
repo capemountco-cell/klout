@@ -1,34 +1,42 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/supabase/client";
+import { createAccount } from "@/lib/account.functions";
 import { brand, pageTitle } from "@/lib/brand";
 import { PIN_LENGTH, handleToEmail, isValidHandle, isValidPin } from "@/lib/device-session";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
-      { title: pageTitle("Restore access") },
+      { title: pageTitle("Open your workspace") },
       {
         name: "description",
-        content: `Restore an existing ${brand.name} workspace on this device with your handle and PIN.`,
+        content: `Open your ${brand.name} workspace with a handle and PIN.`,
       },
-      { property: "og:title", content: pageTitle("Restore access") },
+      { property: "og:title", content: pageTitle("Open your workspace") },
       {
         name: "og:description",
         content: "No email, no password reset — just a handle and a 6-digit PIN.",
       },
     ],
   }),
-  component: RestorePage,
+  validateSearch: (search: Record<string, unknown>) => ({
+    next: typeof search["next"] === "string" && search["next"].startsWith("/") ? search["next"] : undefined,
+  }),
+  component: AccessPage,
 });
 
-function RestorePage() {
+function AccessPage() {
   const navigate = useNavigate();
+  const { next } = Route.useSearch();
+  const create = useServerFn(createAccount);
+  const [mode, setMode] = useState<"create" | "signin">("create");
   const [handle, setHandle] = useState("");
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
@@ -46,12 +54,14 @@ function RestorePage() {
     setBusy(true);
     try {
       await supabase.auth.signOut();
+      if (mode === "create") await create({ data: { handle, pin } });
       const { error } = await supabase.auth.signInWithPassword({
         email: handleToEmail(handle),
         password: pin,
       });
       if (error) throw new Error("That handle and PIN don't match a workspace");
-      navigate({ to: "/dashboard", replace: true });
+      if (next) window.location.assign(next);
+      else navigate({ to: "/dashboard", replace: true });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Something went wrong");
     } finally {
@@ -66,10 +76,13 @@ function RestorePage() {
           <div className="mb-4 flex size-11 items-center justify-center rounded-2xl bg-primary text-lg font-semibold text-primary-foreground">
             {brand.mark}
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight">Restore your workspace</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {mode === "create" ? "Create your workspace" : "Open your workspace"}
+          </h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Only needed if you already saved a handle and PIN on another device. Otherwise just
-            start using {brand.name} — no account required.
+            {mode === "create"
+              ? `Pick a handle and a ${PIN_LENGTH}-digit PIN. Use them to open ${brand.name} on any device. No email, ever.`
+              : "Enter the handle and PIN you chose when you created the workspace."}
           </p>
         </div>
 
@@ -94,22 +107,22 @@ function RestorePage() {
               required
               inputMode="numeric"
               maxLength={PIN_LENGTH}
-              autoComplete="current-password"
+              autoComplete={mode === "create" ? "new-password" : "current-password"}
               value={pin}
               onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
               className="h-11 tracking-[0.4em]"
             />
           </div>
           <Button type="submit" className="h-11 w-full" disabled={busy}>
-            {busy ? "Working…" : "Restore workspace"}
+            {busy ? "Working…" : mode === "create" ? "Create workspace" : "Open workspace"}
           </Button>
         </form>
 
         <button
           className="mt-5 w-full text-center text-sm text-muted-foreground"
-          onClick={() => navigate({ to: "/dashboard" })}
+          onClick={() => setMode(mode === "create" ? "signin" : "create")}
         >
-          Skip — continue on this device
+          {mode === "create" ? "Already have a handle? Sign in" : "New here? Create a workspace"}
         </button>
       </div>
     </div>

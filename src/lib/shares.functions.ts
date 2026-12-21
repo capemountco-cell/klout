@@ -1,10 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import type { Database } from "@/integrations/supabase/types";
+import { requireSupabaseAuth } from "@/lib/supabase/auth-middleware";
+import type { Database } from "@/lib/supabase/types";
 
-type Patch = Database["public"]["Tables"]["shared_dashboards"]["Update"];
+type Patch = Database["public"]["Tables"]["klout_shared_dashboards"]["Update"];
 
 const configSchema = z.object({
   siteId: z.string().uuid(),
@@ -29,7 +29,7 @@ export const createShareLink = createServerFn({ method: "POST" })
 
     // Ownership: the RLS-scoped client only sees sites the caller may read.
     const { data: site } = await context.supabase
-      .from("sites")
+      .from("klout_sites")
       .select("id, workspace_id")
       .eq("id", data.siteId)
       .maybeSingle();
@@ -39,7 +39,7 @@ export const createShareLink = createServerFn({ method: "POST" })
     const tokenHash = await s.hashShareToken(token);
 
     const { data: row, error } = await context.supabase
-      .from("shared_dashboards")
+      .from("klout_shared_dashboards")
       .insert({
         workspace_id: site.workspace_id,
         site_id: site.id,
@@ -64,8 +64,8 @@ export const listShareLinks = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { data } = await context.supabase
-      .from("shared_dashboards")
-      .select(`${SELECT}, sites!inner(name, domain)`)
+      .from("klout_shared_dashboards")
+      .select(`${SELECT}, sites:klout_sites!inner(name, domain)`)
       .order("created_at", { ascending: false })
       .limit(100);
     return data ?? [];
@@ -82,7 +82,7 @@ export const updateShareLink = createServerFn({ method: "POST" })
     if (data.title !== undefined) patch["title"] = data.title;
     if (data.siteId !== undefined) {
       const { data: site } = await context.supabase
-        .from("sites")
+        .from("klout_sites")
         .select("id, workspace_id")
         .eq("id", data.siteId)
         .maybeSingle();
@@ -103,7 +103,7 @@ export const updateShareLink = createServerFn({ method: "POST" })
     if (data.expiresAt !== undefined) patch["expires_at"] = data.expiresAt;
 
     const { data: row, error } = await context.supabase
-      .from("shared_dashboards")
+      .from("klout_shared_dashboards")
       .update(patch)
       .eq("id", data.id)
       .select(SELECT)
@@ -119,7 +119,7 @@ export const setShareRevoked = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const { error } = await context.supabase
-      .from("shared_dashboards")
+      .from("klout_shared_dashboards")
       .update({ revoked_at: data.revoked ? new Date().toISOString() : null })
       .eq("id", data.id);
     if (error) throw new Error(error.message);
@@ -131,7 +131,7 @@ export const deleteShareLink = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { error } = await context.supabase
-      .from("shared_dashboards")
+      .from("klout_shared_dashboards")
       .delete()
       .eq("id", data.id);
     if (error) throw new Error(error.message);
@@ -146,7 +146,7 @@ export const regenerateShareToken = createServerFn({ method: "POST" })
     const s = await import("./shares.server");
     const token = s.generateShareToken();
     const { error } = await context.supabase
-      .from("shared_dashboards")
+      .from("klout_shared_dashboards")
       .update({ token_hash: await s.hashShareToken(token) })
       .eq("id", data.id);
     if (error) throw new Error(error.message);

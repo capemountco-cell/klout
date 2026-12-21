@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireSupabaseAuth } from "@/lib/supabase/auth-middleware";
 
 export const getWorkspace = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -33,7 +33,7 @@ export const createSite = createServerFn({ method: "POST" })
     const workspaceId = ws.realWorkspaceId ?? ws.workspaceId;
 
     const { data: site, error } = await context.supabase
-      .from("sites")
+      .from("klout_sites")
       .insert({
         workspace_id: workspaceId,
         name: data.name,
@@ -53,8 +53,8 @@ export const createSite = createServerFn({ method: "POST" })
     const secret = randomToken("rvs", 24);
     // Tracking keys are ingestion credentials: writable only server-side,
     // and only after the caller proved they can create the site above.
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error: keyError } = await supabaseAdmin.from("tracking_keys").insert({
+    const { supabaseAdmin } = await import("@/lib/supabase/client.server");
+    const { error: keyError } = await supabaseAdmin.from("klout_tracking_keys").insert({
       site_id: site.id,
       public_key: publicKey,
       secret_hash: await sha256Hex(secret),
@@ -84,7 +84,7 @@ export const updateSite = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { normalizeHost } = await import("./ingest.server");
     const { error } = await context.supabase
-      .from("sites")
+      .from("klout_sites")
       .update({
         name: data.name,
         domain: data.domain || null,
@@ -101,10 +101,10 @@ export const updateSite = createServerFn({ method: "POST" })
       .eq("id", data.siteId);
     if (error) throw new Error(error.message);
 
-    await context.supabase.from("site_tags").delete().eq("site_id", data.siteId);
+    await context.supabase.from("klout_site_tags").delete().eq("site_id", data.siteId);
     if (data.tagIds.length > 0) {
       await context.supabase
-        .from("site_tags")
+        .from("klout_site_tags")
         .insert(data.tagIds.map((tag_id) => ({ site_id: data.siteId, tag_id })));
     }
     return { ok: true };
@@ -119,14 +119,14 @@ export const rotateSecret = createServerFn({ method: "POST" })
     const secret = randomToken("rvs", 24);
     // Confirm the caller can actually reach this site (RLS) before using admin.
     const { data: allowed } = await context.supabase
-      .from("sites")
+      .from("klout_sites")
       .select("id")
       .eq("id", data.siteId)
       .maybeSingle();
     if (!allowed) throw new Error("Site not found");
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { supabaseAdmin } = await import("@/lib/supabase/client.server");
     const { error } = await supabaseAdmin
-      .from("tracking_keys")
+      .from("klout_tracking_keys")
       .update({
         secret_hash: await sha256Hex(secret),
         secret_hint: `${secret.slice(0, 7)}…${secret.slice(-4)}`,
@@ -154,13 +154,13 @@ export const upsertTag = createServerFn({ method: "POST" })
     const workspaceId = ws.realWorkspaceId ?? ws.workspaceId;
     if (data.id) {
       await context.supabase
-        .from("tags")
+        .from("klout_tags")
         .update({ name: data.name, color: data.color })
         .eq("id", data.id);
       return { id: data.id };
     }
     const { data: tag, error } = await context.supabase
-      .from("tags")
+      .from("klout_tags")
       .insert({ workspace_id: workspaceId, name: data.name, color: data.color })
       .select("id")
       .single();
@@ -172,6 +172,6 @@ export const deleteTag = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
-    await context.supabase.from("tags").delete().eq("id", data.id);
+    await context.supabase.from("klout_tags").delete().eq("id", data.id);
     return { ok: true };
   });

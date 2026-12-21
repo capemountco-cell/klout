@@ -68,11 +68,11 @@ export type ShareResult = SharePayload | { status: "unavailable" };
 
 export async function loadSharedDashboard(token: string): Promise<ShareResult> {
   if (!token || token.length < 20 || token.length > 200) return { status: "unavailable" };
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { supabaseAdmin } = await import("@/lib/supabase/client.server");
   const tokenHash = await hashShareToken(token);
 
   const { data } = await supabaseAdmin
-    .from("shared_dashboards")
+    .from("klout_shared_dashboards")
     .select(
       "id, workspace_id, site_id, title, range_kind, range_id, from_at, to_at, metrics, expires_at, revoked_at, access_count, last_accessed_at, created_at, updated_at",
     )
@@ -90,7 +90,7 @@ export async function loadSharedDashboard(token: string): Promise<ShareResult> {
   const { from, to } = resolveWindow(row);
 
   const { data: site } = await supabaseAdmin
-    .from("sites")
+    .from("klout_sites")
     .select("name, domain, currency")
     .eq("id", row.site_id)
     .maybeSingle();
@@ -119,7 +119,7 @@ export async function loadSharedDashboard(token: string): Promise<ShareResult> {
   if (metrics.includes("live_visitors")) {
     const since = new Date(Date.now() - 5 * 60_000).toISOString();
     const { data: events } = await supabaseAdmin
-      .from("events")
+      .from("klout_events")
       .select("visitor_id")
       .eq("site_id", row.site_id)
       .gte("occurred_at", since)
@@ -152,7 +152,7 @@ export async function loadSharedDashboard(token: string): Promise<ShareResult> {
 
   // Access accounting is best-effort and never blocks the response.
   void supabaseAdmin
-    .from("shared_dashboards")
+    .from("klout_shared_dashboards")
     .update({
       access_count: (row.access_count ?? 0) + 1,
       last_accessed_at: new Date().toISOString(),

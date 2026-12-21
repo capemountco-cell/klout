@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireSupabaseAuth } from "@/lib/supabase/auth-middleware";
 
 const windowSchema = z.object({
   siteIds: z.array(z.string().uuid()).min(1).max(50),
@@ -69,7 +69,7 @@ export const getRichInsights = createServerFn({ method: "POST" })
           return s.fetchTotals(context.supabase, data.siteIds, w.from, w.to, false);
         })(),
         a.runGoals(context.supabase, scope),
-        context.supabase.from("funnels").select("id").in("site_id", data.siteIds).limit(5),
+        context.supabase.from("klout_funnels").select("id").in("site_id", data.siteIds).limit(5),
       ]);
 
     const [pages, entries, exits, channels, devices, browsers, visitorTypes] = await Promise.all([
