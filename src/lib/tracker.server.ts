@@ -8,7 +8,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Database } from "@/integrations/supabase/types";
+import type { Database } from "@/lib/supabase/types";
 
 type DB = SupabaseClient<Database>;
 
@@ -91,12 +91,17 @@ export type IngestLogEntry = {
   detail?: string | null;
   hostname?: string | null;
   trackerVersion?: string | null;
+  botName?: string | null;
+  country?: string | null;
+  referrerHost?: string | null;
+  browser?: string | null;
+  os?: string | null;
 };
 
 /** Best-effort: diagnostics must never break or slow real ingestion. */
 export async function logIngest(admin: DB, entry: IngestLogEntry): Promise<void> {
   try {
-    await admin.from("ingest_log").insert({
+    await admin.from("klout_ingest_log").insert({
       site_id: entry.siteId,
       accepted: entry.accepted,
       is_diagnostic: entry.isDiagnostic ?? false,
@@ -107,6 +112,11 @@ export async function logIngest(admin: DB, entry: IngestLogEntry): Promise<void>
       detail: sanitizeDetail(entry.detail ?? null),
       hostname: entry.hostname ? entry.hostname.slice(0, 200) : null,
       tracker_version: entry.trackerVersion ? entry.trackerVersion.slice(0, 20) : null,
+      bot_name: entry.botName ?? null,
+      country: entry.country ?? null,
+      referrer_host: entry.referrerHost ? entry.referrerHost.slice(0, 200) : null,
+      browser: entry.browser ?? null,
+      os: entry.os ?? null,
     });
   } catch {
     /* diagnostics are advisory only */

@@ -19,6 +19,7 @@ import {
   sendTestEvent,
 } from "@/lib/tracker.functions";
 import { cn } from "@/lib/utils";
+import type { TrackerHealth } from "@/lib/tracker-health.server";
 
 type Status = "connected" | "quiet" | "needs_attention" | "not_installed";
 
@@ -181,6 +182,8 @@ export function TrackerHealthCard({ siteId, readOnly }: { siteId: string; readOn
             </ul>
           ) : null}
 
+          {data.automated.total > 0 ? <AutomatedTraffic data={data.automated} /> : null}
+
           <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"
@@ -341,5 +344,43 @@ function Chip({
     >
       {children}
     </button>
+  );
+}
+
+function AutomatedTraffic({ data }: { data: TrackerHealth["automated"] }) {
+  const rows: [string, { label: string; count: number }[]][] = [
+    ["Who", data.clients],
+    ["Where", data.countries],
+    ["Pages", data.paths],
+    ["Came from", data.referrers],
+  ];
+  return (
+    <div className="space-y-2 rounded-lg bg-muted p-2.5 text-[11px]">
+      <p className="font-medium">
+        Automated traffic · {data.total.toLocaleString()} in 7 days
+      </p>
+      {data.peakHour ? (
+        <p className="text-muted-foreground">
+          Busiest hour {new Date(data.peakHour.hour).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}:{" "}
+          {data.peakHour.count} hits, mostly{" "}
+          {data.peakHour.clients.map((c) => `${c.label} (${c.count})`).join(", ")}.
+        </p>
+      ) : null}
+      <dl className="space-y-1">
+        {rows.map(([title, items]) =>
+          items.length ? (
+            <div key={title} className="flex gap-2">
+              <dt className="w-16 shrink-0 text-muted-foreground">{title}</dt>
+              <dd className="min-w-0 truncate tabular-nums">
+                {items.map((i) => `${i.label} ${i.count}`).join(" · ")}
+              </dd>
+            </div>
+          ) : null,
+        )}
+      </dl>
+      <p className="text-[10px] text-muted-foreground">
+        Excluded from visitors and every rate. Other tools often count these as users.
+      </p>
+    </div>
   );
 }
