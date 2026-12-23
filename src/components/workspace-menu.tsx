@@ -95,7 +95,7 @@ export function WorkspaceMenu({ mark }: { mark: string }) {
   async function login() {
     await queryClient.cancelQueries();
     queryClient.clear();
-    navigate({ to: "/auth" });
+    navigate({ to: "/auth", search: { next: undefined } });
   }
 
   const rows: { label: string; run: () => void }[] = [

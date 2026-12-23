@@ -3,7 +3,7 @@ import { getRequest } from "@tanstack/react-start/server";
 
 import { z } from "zod";
 
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireSupabaseAuth } from "@/lib/supabase/auth-middleware";
 
 /** Version of the shipped public/rv.js snippet. */
 export const TRACKER_VERSION = "3";

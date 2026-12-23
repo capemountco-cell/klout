@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Database } from "@/integrations/supabase/types";
+import type { Database } from "@/lib/supabase/types";
 
 type DB = SupabaseClient<Database>;
 
@@ -36,8 +36,8 @@ export type WorkspaceBundle = {
 export async function loadWorkspace(db: DB, userId: string): Promise<WorkspaceBundle> {
   type Membership = { role: string; workspaces: { id: string; name: string; is_demo: boolean } };
   const { data: found } = await db
-    .from("workspace_members")
-    .select("role, workspaces!inner(id, name, is_demo)")
+    .from("klout_workspace_members")
+    .select("role, workspaces:klout_workspaces!inner(id, name, is_demo)")
     .eq("user_id", userId)
     .order("created_at", { ascending: true })
     .limit(1)
@@ -46,12 +46,12 @@ export async function loadWorkspace(db: DB, userId: string): Promise<WorkspaceBu
   let membership = found as Membership | null;
   if (!membership) {
     const { data: workspace, error } = await db
-      .from("workspaces")
+      .from("klout_workspaces")
       .insert({ name: "My workspace", owner_id: userId })
       .select("id, name, is_demo")
       .single();
     if (error || !workspace) throw new Error("Could not create your workspace");
-    await db.from("workspace_members").insert({
+    await db.from("klout_workspace_members").insert({
       workspace_id: workspace.id,
       user_id: userId,
       role: "owner",
@@ -80,14 +80,14 @@ async function loadWorkspaceRows(
 ): Promise<WorkspaceBundle> {
   const [{ data: sites }, { data: tags }, { data: siteTags }] = await Promise.all([
     db
-      .from("sites")
+      .from("klout_sites")
       .select(
-        "id, name, domain, currency, timezone, allowed_hosts, workspace_id, last_event_at, tracking_keys(public_key, secret_hash, secret_hint, revoked_at)",
+        "id, name, domain, currency, timezone, allowed_hosts, workspace_id, last_event_at, tracking_keys:klout_tracking_keys(public_key, secret_hash, secret_hint, revoked_at)",
       )
       .eq("workspace_id", workspaceId)
       .order("created_at", { ascending: true }),
-    db.from("tags").select("id, name, color").eq("workspace_id", workspaceId).order("name"),
-    db.from("site_tags").select("site_id, tag_id"),
+    db.from("klout_tags").select("id, name, color").eq("workspace_id", workspaceId).order("name"),
+    db.from("klout_site_tags").select("site_id, tag_id"),
   ]);
 
   return {

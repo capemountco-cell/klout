@@ -8,7 +8,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Database } from "@/integrations/supabase/types";
+import type { Database } from "@/lib/supabase/types";
 import {
   attributedCampaign,
   attributedSource,
@@ -106,7 +106,7 @@ export async function traceAttribution(
 
   const { data: visitorRows } = visitorIds.length
     ? await db
-        .from("visitors")
+        .from("klout_visitors")
         .select(
           "id, first_source, first_medium, first_campaign, first_referrer, first_landing_path, first_touch_at, last_source, last_medium, last_campaign, last_referrer, last_landing_path, last_touch_at",
         )

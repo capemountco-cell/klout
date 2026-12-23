@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireSupabaseAuth } from "@/lib/supabase/auth-middleware";
 
 import { parseViewConfig, type SavedPortfolioView } from "./portfolio-views";
 
@@ -26,7 +26,7 @@ export const listPortfolioViews = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ workspaceId: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const { data: rows, error } = await context.supabase
-      .from("portfolio_views")
+      .from("klout_portfolio_views")
       .select("id, name, config, updated_at")
       .eq("workspace_id", data.workspaceId)
       .order("created_at", { ascending: true });
@@ -50,7 +50,7 @@ export const savePortfolioView = createServerFn({ method: "POST" })
     const config = JSON.parse(JSON.stringify(parseViewConfig(data.config)));
     if (data.id) {
       const { data: row, error } = await context.supabase
-        .from("portfolio_views")
+        .from("klout_portfolio_views")
         .update({ name: data.name, config })
         .eq("id", data.id)
         .select("id, name, config, updated_at")
@@ -59,7 +59,7 @@ export const savePortfolioView = createServerFn({ method: "POST" })
       return toView(row);
     }
     const { data: row, error } = await context.supabase
-      .from("portfolio_views")
+      .from("klout_portfolio_views")
       .insert({
         workspace_id: data.workspaceId,
         user_id: context.userId,
@@ -76,7 +76,7 @@ export const deletePortfolioView = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
-    const { error } = await context.supabase.from("portfolio_views").delete().eq("id", data.id);
+    const { error } = await context.supabase.from("klout_portfolio_views").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
