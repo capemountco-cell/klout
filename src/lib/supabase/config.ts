@@ -6,13 +6,11 @@
  * here instead and nothing in that folder is imported by the app.
  *
  * The URL and publishable key are public by design (they ship to every
- * browser). The secret key is server-only and comes from the environment.
+ * browser). Klout needs no secret key: privileged work happens inside
+ * Supabase, in klout_* database functions and the klout-account Edge Function.
  */
 export const SUPABASE_URL = "https://qxicmbqqyedtggaowvrr.supabase.co";
 export const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_2DraoIRP7pOVEWa6syJeFQ_iA6qyw5M";
-
-/** Name of the server secret holding a fillsign secret (or service_role) key. */
-export const SECRET_ENV = "KLOUT_SUPABASE_SECRET_KEY";
 
 function isNewApiKey(value: string): boolean {
   return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");

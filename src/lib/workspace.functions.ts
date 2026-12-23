@@ -20,7 +20,12 @@ export const createSite = createServerFn({ method: "POST" })
           .string()
           .trim()
           .max(200)
-          .transform((v) => v.replace(/^https?:\/\//, "").replace(/\/.*$/, "").toLowerCase()),
+          .transform((v) =>
+            v
+              .replace(/^https?:\/\//, "")
+              .replace(/\/.*$/, "")
+              .toLowerCase(),
+          ),
         currency: z.string().length(3).default("USD"),
         timezone: z.string().max(60).default("UTC"),
       })
@@ -51,14 +56,13 @@ export const createSite = createServerFn({ method: "POST" })
 
     const publicKey = randomToken("rv");
     const secret = randomToken("rvs", 24);
-    // Tracking keys are ingestion credentials: writable only server-side,
-    // and only after the caller proved they can create the site above.
-    const { supabaseAdmin } = await import("@/lib/supabase/client.server");
-    const { error: keyError } = await supabaseAdmin.from("klout_tracking_keys").insert({
-      site_id: site.id,
-      public_key: publicKey,
-      secret_hash: await sha256Hex(secret),
-      secret_hint: `${secret.slice(0, 7)}…${secret.slice(-4)}`,
+    // Tracking keys are ingestion credentials: the database function only
+    // writes one for a site the caller can edit.
+    const { error: keyError } = await context.supabase.rpc("klout_create_tracking_key", {
+      _site_id: site.id,
+      _public_key: publicKey,
+      _secret_hash: await sha256Hex(secret),
+      _secret_hint: `${secret.slice(0, 7)}…${secret.slice(-4)}`,
     });
     if (keyError) throw new Error(keyError.message);
 
@@ -117,22 +121,12 @@ export const rotateSecret = createServerFn({ method: "POST" })
     const { randomToken } = await import("./workspace.server");
     const { sha256Hex } = await import("./ingest.server");
     const secret = randomToken("rvs", 24);
-    // Confirm the caller can actually reach this site (RLS) before using admin.
-    const { data: allowed } = await context.supabase
-      .from("klout_sites")
-      .select("id")
-      .eq("id", data.siteId)
-      .maybeSingle();
-    if (!allowed) throw new Error("Site not found");
-    const { supabaseAdmin } = await import("@/lib/supabase/client.server");
-    const { error } = await supabaseAdmin
-      .from("klout_tracking_keys")
-      .update({
-        secret_hash: await sha256Hex(secret),
-        secret_hint: `${secret.slice(0, 7)}…${secret.slice(-4)}`,
-      })
-      .eq("site_id", data.siteId)
-      .is("revoked_at", null);
+    // The database function refuses a site the caller cannot edit.
+    const { error } = await context.supabase.rpc("klout_rotate_revenue_secret", {
+      _site_id: data.siteId,
+      _secret_hash: await sha256Hex(secret),
+      _secret_hint: `${secret.slice(0, 7)}…${secret.slice(-4)}`,
+    });
     if (error) throw new Error(error.message);
     return { secret };
   });

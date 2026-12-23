@@ -1091,6 +1091,29 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      klout_collect: {
+        Args: { _bot: string; _diag: boolean; _e: Json; _host: string; _key: string; _l: Json }
+        Returns: Json
+      }
+      klout_create_tracking_key: {
+        Args: { _public_key: string; _secret_hash: string; _secret_hint: string; _site_id: string }
+        Returns: undefined
+      }
+      klout_log_for_key: { Args: { _key: string; _l: Json }; Returns: undefined }
+      klout_log_for_site: { Args: { _l: Json; _site_id: string }; Returns: undefined }
+      klout_record_purchase: {
+        Args: { _key: string; _p: Json; _secret: string }
+        Returns: Json
+      }
+      klout_rotate_revenue_secret: {
+        Args: { _secret_hash: string; _secret_hint: string; _site_id: string }
+        Returns: undefined
+      }
+      klout_save_diagnostic: { Args: { _d: Json; _site_id: string }; Returns: undefined }
+      klout_share_data: {
+        Args: { _need_live: boolean; _need_revenue: boolean; _need_sessions: boolean; _token_hash: string }
+        Returns: Json
+      }
       klout_ingest: {
         Args: { _e: Json; _site_id: string; _workspace_id: string }
         Returns: Json

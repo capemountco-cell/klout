@@ -5,6 +5,7 @@
  * Public reads are validated (token, expiry, revocation) server-side and only
  * the explicitly selected aggregate statistics are returned.
  */
+import type { PurchaseRow, SessionRow } from "./analytics.server";
 import { sha256Hex } from "./ingest.server";
 import { sanitizeMetrics, SHARE_RANGES, type ShareMetric } from "./share-metrics";
 
@@ -68,64 +69,37 @@ export type ShareResult = SharePayload | { status: "unavailable" };
 
 export async function loadSharedDashboard(token: string): Promise<ShareResult> {
   if (!token || token.length < 20 || token.length > 200) return { status: "unavailable" };
-  const { supabaseAdmin } = await import("@/lib/supabase/client.server");
   const tokenHash = await hashShareToken(token);
+  const { supabasePublic } = await import("@/lib/supabase/client.public");
 
-  const { data } = await supabaseAdmin
-    .from("klout_shared_dashboards")
-    .select(
-      "id, workspace_id, site_id, title, range_kind, range_id, from_at, to_at, metrics, expires_at, revoked_at, access_count, last_accessed_at, created_at, updated_at",
-    )
-    .eq("token_hash", tokenHash)
-    .maybeSingle();
+  // Metrics are known only after the share row is read, so ask for everything
+  // the share might need; the database checks the token, expiry and window.
+  const { data: raw } = await supabasePublic.rpc("klout_share_data", {
+    _token_hash: tokenHash,
+    _need_revenue: true,
+    _need_sessions: true,
+    _need_live: true,
+  });
+  const payload = raw as unknown as {
+    share: ShareRow;
+    site: { name: string | null; domain: string | null; currency: string } | null;
+    from: string;
+    to: string;
+    purchases: PurchaseRow[];
+    sessions: SessionRow[];
+    live: number;
+  } | null;
+  if (!payload) return { status: "unavailable" };
 
-  const row = data as ShareRow | null;
-  if (!row) return { status: "unavailable" };
-  if (row.revoked_at) return { status: "unavailable" };
-  if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) {
-    return { status: "unavailable" };
-  }
-
+  const row = payload.share;
+  const site = payload.site;
   const metrics = sanitizeMetrics(row.metrics ?? []);
-  const { from, to } = resolveWindow(row);
-
-  const { data: site } = await supabaseAdmin
-    .from("klout_sites")
-    .select("name, domain, currency")
-    .eq("id", row.site_id)
-    .maybeSingle();
-
+  const { from, to } = payload;
   const a = await import("./analytics.server");
-  const scope = {
-    siteIds: [row.site_id],
-    from,
-    to,
-    model: "last_non_direct" as const,
-  };
-  const needsRevenue = metrics.some((m) =>
-    ["revenue", "purchases", "conversion_rate", "rpv", "trend"].includes(m),
-  );
-  const needsSessions = metrics.some((m) =>
-    ["visitors", "views", "conversion_rate", "rpv", "trend"].includes(m),
-  );
-
-  const [purchases, sessions] = await Promise.all([
-    needsRevenue ? a.fetchPurchases(supabaseAdmin, scope) : Promise.resolve([]),
-    needsSessions ? a.fetchSessions(supabaseAdmin, scope) : Promise.resolve([]),
-  ]);
+  const purchases = payload.purchases ?? [];
+  const sessions = payload.sessions ?? [];
   const summary = a.summarize(purchases, sessions);
-
-  let live = 0;
-  if (metrics.includes("live_visitors")) {
-    const since = new Date(Date.now() - 5 * 60_000).toISOString();
-    const { data: events } = await supabaseAdmin
-      .from("klout_events")
-      .select("visitor_id")
-      .eq("site_id", row.site_id)
-      .gte("occurred_at", since)
-      .limit(5000);
-    live = new Set((events ?? []).map((e) => e.visitor_id)).size;
-  }
+  const live = metrics.includes("live_visitors") ? payload.live : 0;
 
   const all: Record<ShareMetric, number> = {
     visitors: summary.visitors,
@@ -149,15 +123,6 @@ export async function loadSharedDashboard(token: string): Promise<ShareResult> {
         .timeseries(purchases, sessions, from, to)
         .map((p) => ({ bucket: p.bucket, value: p.visitors }))
     : [];
-
-  // Access accounting is best-effort and never blocks the response.
-  void supabaseAdmin
-    .from("klout_shared_dashboards")
-    .update({
-      access_count: (row.access_count ?? 0) + 1,
-      last_accessed_at: new Date().toISOString(),
-    })
-    .eq("id", row.id);
 
   return {
     status: "ok",

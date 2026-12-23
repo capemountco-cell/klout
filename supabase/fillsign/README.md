@@ -11,16 +11,25 @@ next to other apps that share that project.
 - `0002_klout_ingest.sql` — `klout_ingest()`, the one-transaction write path
   used by `/api/public/collect`, plus bot-detail columns on `klout_ingest_log`.
 
-Both are already applied. They live outside `supabase/migrations` so Lovable
-never tries to run them against a Cloud database.
+- `0003_klout_no_secret.sql` — the functions that let the app run on the
+  public key alone. Each one checks its own authority before it touches data:
+  `klout_collect` / `klout_log_for_key` (tracking key + allowed hosts),
+  `klout_record_purchase` (revenue secret, compared by SHA-256 hash),
+  `klout_share_data` (share-token hash, revocation, expiry; returns only the
+  columns the shared view needs), and `klout_create_tracking_key`,
+  `klout_rotate_revenue_secret`, `klout_save_diagnostic`, `klout_log_for_site`
+  (signed-in members of the site's workspace only).
+- `functions/klout-account/` — the `klout-account` Edge Function, which creates
+  handle + PIN accounts already confirmed. Supabase gives the function its own
+  service-role key, so that key never leaves Supabase.
 
-## Server secret
+All of it is already applied and deployed. The SQL lives outside
+`supabase/migrations` so Lovable never tries to run it against a Cloud database.
 
-The server needs one secret, named `KLOUT_SUPABASE_SECRET_KEY`: a fillsign
-secret key (Supabase dashboard → Project Settings → API Keys → create a secret
-key named `klout`). Add it to the project's secrets in Lovable. Without it,
-account creation and event ingestion fail with a clear "Missing
-KLOUT_SUPABASE_SECRET_KEY" error.
+## No server secret
 
-The URL and publishable key are in `src/lib/supabase/config.ts`; both are
-public by design.
+Klout needs **no secret key** in Lovable. The URL and publishable key in
+`src/lib/supabase/config.ts` are public by design; everything privileged
+happens inside Supabase. If an older `KLOUT_SUPABASE_SECRET_KEY` secret is
+still set in Lovable it is unused and can be deleted (and the matching secret
+key revoked in the Supabase dashboard).

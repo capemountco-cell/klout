@@ -1,5 +1,4 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -7,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/lib/supabase/client";
-import { createAccount } from "@/lib/account.functions";
 import { brand, pageTitle } from "@/lib/brand";
 import { PIN_LENGTH, handleToEmail, isValidHandle, isValidPin } from "@/lib/device-session";
 
@@ -27,15 +25,30 @@ export const Route = createFileRoute("/auth")({
     ],
   }),
   validateSearch: (search: Record<string, unknown>) => ({
-    next: typeof search["next"] === "string" && search["next"].startsWith("/") ? search["next"] : undefined,
+    next:
+      typeof search["next"] === "string" && search["next"].startsWith("/")
+        ? search["next"]
+        : undefined,
   }),
   component: AccessPage,
 });
 
+/** Handle + PIN accounts are created by the klout-account Edge Function in Supabase. */
+async function createAccount(handle: string, pin: string) {
+  const { error } = await supabase.functions.invoke("klout-account", { body: { handle, pin } });
+  if (!error) return;
+  let message = "Could not create the workspace";
+  const context = (error as { context?: Response }).context;
+  if (context && typeof context.json === "function") {
+    const body = (await context.json().catch(() => null)) as { error?: string } | null;
+    if (body?.error) message = body.error;
+  }
+  throw new Error(message);
+}
+
 function AccessPage() {
   const navigate = useNavigate();
   const { next } = Route.useSearch();
-  const create = useServerFn(createAccount);
   const [mode, setMode] = useState<"create" | "signin">("create");
   const [handle, setHandle] = useState("");
   const [pin, setPin] = useState("");
@@ -54,7 +67,7 @@ function AccessPage() {
     setBusy(true);
     try {
       await supabase.auth.signOut();
-      if (mode === "create") await create({ data: { handle, pin } });
+      if (mode === "create") await createAccount(handle, pin);
       const { error } = await supabase.auth.signInWithPassword({
         email: handleToEmail(handle),
         password: pin,

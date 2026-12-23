@@ -86,10 +86,7 @@ export async function loadTrackerHealth(db: DB, siteId: string) {
       .order("occurred_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    db
-      .from("klout_events")
-      .select("id", { count: "exact", head: true })
-      .eq("site_id", siteId),
+    db.from("klout_events").select("id", { count: "exact", head: true }).eq("site_id", siteId),
     db.from("klout_site_diagnostics").select("*").eq("site_id", siteId).maybeSingle(),
     publicKeyFor(db, siteId),
     db
@@ -117,8 +114,8 @@ export async function loadTrackerHealth(db: DB, siteId: string) {
     tally.set(r.error_category, (tally.get(r.error_category) ?? 0) + 1);
   }
   const topRejection =
-    (Array.from(tally.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] as ErrorCategory | undefined) ??
-    null;
+    (Array.from(tally.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] as
+      ErrorCategory | undefined) ?? null;
 
   const everReceived = (everRow.count ?? 0) > 0 || Boolean(lastAccepted.data);
   const diagnostic = diag.data
@@ -232,12 +229,31 @@ export function summarizeAutomated(rows: BotRow[]) {
   const peakRows = peak ? rows.filter((r) => r.occurred_at.startsWith(peak[0].slice(0, 13))) : [];
   return {
     total: rows.length,
-    clients: top(rows.map((r) => r.bot_name), 6),
-    countries: top(rows.map((r) => r.country), 5),
-    paths: top(rows.map((r) => r.path), 5),
-    referrers: top(rows.map((r) => r.referrer_host ?? "none"), 4),
+    clients: top(
+      rows.map((r) => r.bot_name),
+      6,
+    ),
+    countries: top(
+      rows.map((r) => r.country),
+      5,
+    ),
+    paths: top(
+      rows.map((r) => r.path),
+      5,
+    ),
+    referrers: top(
+      rows.map((r) => r.referrer_host ?? "none"),
+      4,
+    ),
     peakHour: peak
-      ? { hour: peak[0], count: peak[1], clients: top(peakRows.map((r) => r.bot_name), 3) }
+      ? {
+          hour: peak[0],
+          count: peak[1],
+          clients: top(
+            peakRows.map((r) => r.bot_name),
+            3,
+          ),
+        }
       : null,
   };
 }
@@ -309,18 +325,18 @@ export async function runInstallationCheck(db: DB, siteId: string) {
   }
 
   const host = site.domain ?? site.allowed_hosts?.[0] ?? null;
-  const { supabaseAdmin } = await import("@/lib/supabase/client.server");
 
   if (!host) {
-    await supabaseAdmin.from("klout_site_diagnostics").upsert({
-      site_id: siteId,
-      last_check_at: new Date().toISOString(),
-      checked_url: null,
-      script_found: false,
-      key_found: false,
-      http_status: null,
-      error_category: "blocked",
-      detail: "No domain is configured for this website, so there is no page to inspect.",
+    await db.rpc("klout_save_diagnostic", {
+      _site_id: siteId,
+      _d: {
+        checked_url: null,
+        script_found: false,
+        key_found: false,
+        http_status: null,
+        error_category: "blocked",
+        detail: "No domain is configured for this website, so there is no page to inspect.",
+      },
     });
     return {
       rateLimited: false as const,
@@ -371,17 +387,18 @@ export async function runInstallationCheck(db: DB, siteId: string) {
     detail = `Could not load ${url}: ${(error as Error).message}`;
   }
 
-  await supabaseAdmin.from("klout_site_diagnostics").upsert({
-    site_id: siteId,
-    last_check_at: new Date().toISOString(),
-    checked_url: url,
-    script_found: scriptFound,
-    key_found: keyFound,
-    http_status: status,
-    error_category: category,
-    detail: sanitizeDetail(detail),
-    observed_hostname: hostnameOf(url),
-    tracker_version: version,
+  await db.rpc("klout_save_diagnostic", {
+    _site_id: siteId,
+    _d: {
+      checked_url: url,
+      script_found: scriptFound,
+      key_found: keyFound,
+      http_status: status,
+      error_category: category,
+      detail: sanitizeDetail(detail),
+      observed_hostname: hostnameOf(url),
+      tracker_version: version,
+    },
   });
 
   return {
@@ -399,7 +416,6 @@ export async function runInstallationCheck(db: DB, siteId: string) {
 export async function runTestEvent(db: DB, siteId: string, origin: string) {
   const site = await requireSite(db, siteId);
   const key = await publicKeyFor(db, siteId);
-  const { supabaseAdmin } = await import("@/lib/supabase/client.server");
 
   if (!key) {
     return {
@@ -422,7 +438,12 @@ export async function runTestEvent(db: DB, siteId: string, origin: string) {
     last?.occurred_at &&
     Date.now() - new Date(last.occurred_at).getTime() < TEST_EVENT_COOLDOWN_MS
   ) {
-    return { ok: false as const, rateLimited: true as const, status: 429, message: "Wait 30 seconds between test events." };
+    return {
+      ok: false as const,
+      rateLimited: true as const,
+      status: 429,
+      message: "Wait 30 seconds between test events.",
+    };
   }
 
   const host = site.allowed_hosts?.[0] ?? site.domain ?? hostnameOf(origin) ?? "localhost";
@@ -434,7 +455,7 @@ export async function runTestEvent(db: DB, siteId: string, origin: string) {
     const response = await fetch(`${origin}/api/public/collect`, {
       method: "POST",
       headers: {
-        "content-type": "application/json",
+        "content-type": "text/plain;charset=UTF-8",
         origin: /^https?:\/\//.test(host) ? host : `https://${host}`,
       },
       body: JSON.stringify({
@@ -446,7 +467,7 @@ export async function runTestEvent(db: DB, siteId: string, origin: string) {
         name: "tracker_test",
         path: "/__diagnostic",
         diag: true,
-        v: "3",
+        v: "4",
       }),
       signal: AbortSignal.timeout(8000),
     });
@@ -457,8 +478,7 @@ export async function runTestEvent(db: DB, siteId: string, origin: string) {
       : `Collector rejected the test event: ${payload.error ?? response.statusText}`;
   } catch (error) {
     message = `Could not reach the collector: ${(error as Error).message}`;
-    await logIngest(supabaseAdmin, {
-      siteId,
+    await logIngest(db, siteId, {
       accepted: false,
       status: 0,
       isDiagnostic: true,
