@@ -8,9 +8,10 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Screen(refresh: {}) {
+                Headline("Settings")
+            } actions: {
                 EmptyView()
             } content: {
-                Headline("Settings")
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle(isOn: $notify) {
                         Text("Ranking changes").font(.title3.weight(.semibold)).foregroundStyle(Theme.ink)

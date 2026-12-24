@@ -97,14 +97,11 @@ struct ScopeMenu: View {
                     ForEach(model.sites) { Text($0.name).tag(UUID?.some($0.id)) }
                 }
             } label: {
-                HStack(spacing: 8) {
-                    Text(model.scopeTitle).lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold))
-                }
-                .font(.callout.weight(.semibold)).foregroundStyle(Theme.ink)
-                .padding(.horizontal, 18).frame(minHeight: Theme.tap)
-                .background(Theme.raised, in: Capsule())
-                .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
+                // The site's name is on the page itself, so the title keeps its room.
+                Image(systemName: "globe").font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                    .frame(width: Theme.tap, height: Theme.tap)
+                    .background(Theme.raised, in: Circle())
+                    .overlay(Circle().strokeBorder(Theme.hairline, lineWidth: 1))
             }
             .accessibilityLabel("Website: \(model.scopeTitle)")
         }

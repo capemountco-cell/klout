@@ -8,9 +8,10 @@ struct SitesView: View {
     var body: some View {
         NavigationStack(path: $path) {
             Screen(refresh: { await model.loadSites() }) {
+                Headline("Websites")
+            } actions: {
                 CircleButton(icon: "plus", label: "Add website") { adding = true }
             } content: {
-                Headline("Websites")
                 ForEach(model.sites) { s in
                     NavigationLink(value: s.id) {
                         HStack(spacing: 14) {

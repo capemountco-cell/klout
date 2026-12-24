@@ -10,15 +10,15 @@ struct RankingsView: View {
     var body: some View {
         NavigationStack {
             Screen(refresh: { await model.loadRankings() }) {
+                Headline("Rankings")
+            } actions: {
                 CircleButton(icon: "plus", label: "Add keyword") { adding = true }
             } content: {
                 if model.keywords.isEmpty, model.rankingsLoaded {
-                    Headline("Know where you rank")
                     Text("Pick a keyword and Klout checks your position every day, or every 3 hours for a new launch, then tells you when it moves.")
                         .font(.body).foregroundStyle(Theme.secondary).padding(.bottom, 16)
                     Button("Add a keyword") { adding = true }.buttonStyle(PillButton())
                 } else {
-                    Headline("Rankings")
                     list
                 }
             }

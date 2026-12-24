@@ -17,26 +17,23 @@ struct OverviewView: View {
         @Bindable var model = model
         NavigationStack {
             Screen(refresh: { await model.loadSites(); await model.loadOverview() }) {
+                if let o = model.overview { greeting(o) } else { Headline("Overview") }
+            } actions: {
                 if model.siteID == nil || model.sites.count == 1 {
-                    Button { adding = true } label: {
-                        Label("Website", systemImage: "plus").font(.callout.weight(.semibold)).foregroundStyle(Theme.ink)
-                            .lineLimit(1).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                            .padding(.horizontal, 18).frame(minHeight: Theme.tap)
-                            .background(Theme.raised, in: Capsule())
-                            .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(PressableCard()).accessibilityLabel("Add website")
+                    CircleButton(icon: "plus", label: "Add website") { adding = true }
                 } else { ScopeMenu() }
             } content: {
                 if model.siteID != nil, model.sites.count > 1 {
                     Button { withAnimation(.snappy) { model.siteID = nil } } label: {
-                        Label("All sites", systemImage: "chevron.left").font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                        HStack(spacing: 12) {
+                            Label("All sites", systemImage: "chevron.left").font(.body.weight(.semibold)).foregroundStyle(Theme.ink).fixedSize()
+                            Spacer(minLength: 0)
+                            Text(model.scopeTitle).font(.body).foregroundStyle(Theme.secondary).lineLimit(1).truncationMode(.middle)
+                        }
                             .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading).contentShape(Rectangle())
                     }
                     .buttonStyle(PressableCard()).accessibilityIdentifier("allSites")
                 }
-                if let o = model.overview { greeting(o) }
                 Chips(options: Period.allCases.map { ($0, $0.label) }, selection: $model.period)
                 if let error = model.overviewError { Notice(icon: "wifi.exclamationmark", text: error) }
                 if let o = model.overview {

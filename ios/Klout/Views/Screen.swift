@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// One of the five main screens: logo and actions on top, the floating bar below.
-struct Screen<Actions: View, Content: View>: View {
+/// One of the five main screens: title and actions on top, the floating bar below.
+struct Screen<Title: View, Actions: View, Content: View>: View {
     let refresh: () async -> Void
+    @ViewBuilder let title: Title
     @ViewBuilder let actions: Actions
     @ViewBuilder let content: Content
 
@@ -15,13 +16,13 @@ struct Screen<Actions: View, Content: View>: View {
         .refreshable { await refresh() }
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack(spacing: 10) {
-                Image("Logo").resizable().scaledToFit().frame(height: 30).accessibilityLabel("Klout")
-                Spacer(minLength: 12)
+                title
+                Spacer(minLength: 8)
                 actions
             }
             .frame(minHeight: Theme.tap)
             .padding(.horizontal, Theme.gutter).padding(.vertical, 8)
-            // Solid, with a short fade below, so nothing shows behind the logo.
+            // Solid, with a short fade below, so nothing shows behind the title.
             .background {
                 VStack(spacing: 0) {
                     Color.black

@@ -15,6 +15,8 @@ struct LiveView: View {
     var body: some View {
         NavigationStack {
             Screen(refresh: { await load() }) {
+                if let live { title(live) } else { Headline("Live") }
+            } actions: {
                 ScopeMenu()
             } content: {
                 if let error { Notice(icon: "wifi.exclamationmark", text: error) }
@@ -46,26 +48,27 @@ struct LiveView: View {
         }
     }
 
-    @ViewBuilder private func content(_ l: LiveSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
-                ZStack {
-                    // One ping each time fresh numbers arrive.
-                    Circle().stroke(Theme.accent, lineWidth: 2)
-                        .phaseAnimator([0, 1, 2], trigger: beats) { ring, phase in
-                            ring.scaleEffect(phase == 2 && !reduceMotion ? 2.4 : 1).opacity(phase == 1 && !reduceMotion ? 0.8 : 0)
-                        } animation: { $0 == 2 ? .easeOut(duration: 1) : .linear(duration: 0.05) }
-                    Circle().fill(l.activeVisitors > 0 ? Theme.accent : Color.white.opacity(0.35))
-                }
-                .frame(width: 12, height: 12)
-                HStack(spacing: 6) {
-                    Text(Format.count(l.activeVisitors)).monospacedDigit().contentTransition(.numericText()).accessibilityIdentifier("liveVisitors")
-                    Text(l.activeVisitors == 1 ? "visitor right now" : "visitors right now")
-                }
-                .font(.title2.weight(.semibold)).tracking(-0.3).foregroundStyle(Theme.ink).oneLine()
+    private func title(_ l: LiveSnapshot) -> some View {
+        HStack(spacing: 10) {
+            ZStack {
+                // One ping each time fresh numbers arrive.
+                Circle().stroke(Theme.accent, lineWidth: 2)
+                    .phaseAnimator([0, 1, 2], trigger: beats) { ring, phase in
+                        ring.scaleEffect(phase == 2 && !reduceMotion ? 2.4 : 1).opacity(phase == 1 && !reduceMotion ? 0.8 : 0)
+                    } animation: { $0 == 2 ? .easeOut(duration: 1) : .linear(duration: 0.05) }
+                Circle().fill(l.activeVisitors > 0 ? Theme.accent : Color.white.opacity(0.35))
             }
-            Text("Seen in the last 5 minutes").font(.callout).foregroundStyle(Theme.secondary)
+            .frame(width: 12, height: 12)
+            HStack(spacing: 6) {
+                Text(Format.count(l.activeVisitors)).monospacedDigit().contentTransition(.numericText()).accessibilityIdentifier("liveVisitors")
+                Text(l.activeVisitors == 1 ? "visitor right now" : "visitors right now")
+            }
+            .font(.title2.weight(.semibold)).tracking(-0.3).foregroundStyle(Theme.ink).oneLine()
         }
+    }
+
+    @ViewBuilder private func content(_ l: LiveSnapshot) -> some View {
+        Text("Seen in the last 5 minutes" + (model.sites.count > 1 ? " on \(model.scopeTitle)" : "")).font(.callout).foregroundStyle(Theme.secondary)
 
         VStack(alignment: .leading, spacing: 14) {
             SectionTitle("Last 30 minutes")
