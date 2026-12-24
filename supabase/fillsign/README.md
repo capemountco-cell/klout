@@ -34,6 +34,8 @@ next to other apps that share that project.
 
 - `0010_klout_insights.sql`: daily history and the causes behind the insights.
 
+- `0011_klout_rank_compared.sql`: tells a first rank check from a keyword that just entered the top 100.
+
 All of it is already applied and deployed. The SQL lives outside
 `supabase/migrations` so Lovable never tries to run it against a Cloud database.
 

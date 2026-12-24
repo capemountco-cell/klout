@@ -91,9 +91,9 @@ final class CoreTests: XCTestCase {
         let keyword = """
         {"id":"af7525fe-a726-41bb-a95b-8b857a18f92f","site_id":"af7525fe-a726-41bb-a95b-8b857a18f92f","keyword":"k","domain":"a.com",
          "country":"us","language":"en","alert_threshold":3,"last_position":4,"previous_position":9,"best_position":4,"last_url":null,
-         "last_error":null,"last_checked_at":null}
+         "last_error":null,"last_checked_at":"2026-01-01T00:00:00Z"}
         """
-        XCTAssertEqual(try JSONDecoder.klout.decode(Keyword.self, from: Data(keyword.utf8)).change, 5)
+        XCTAssertEqual(try JSONDecoder.klout.decode(Keyword.self, from: Data(keyword.utf8)).movement, .up(5))
 
         let alert = """
         {"id":1,"kind":"top10_in","from_position":14,"to_position":8,"created_at":"2026-12-24T01:02:03+00:00","klout_keywords":{"keyword":"k","domain":"a.com"}}
@@ -244,5 +244,33 @@ final class CoreTests: XCTestCase {
         let all = [InsightSegment(dimension: "utm_source", key: "google", value: 330, usual: 40), InsightSegment(dimension: "country", key: "US", value: 30, usual: 20),
                    InsightSegment(dimension: "device", key: "(unknown)", value: 300, usual: 0)]
         XCTAssertEqual(Insights.segments(all, of: insight).map(\.key), ["google"])
+    }
+
+    // MARK: Rankings
+
+    private func keyword(_ text: String, _ domain: String = "xtube.fit", now: Int? = nil, before: Int? = nil, checked: Bool = true, compared: Bool? = true) -> Keyword {
+        Keyword(id: UUID(), siteId: UUID(), keyword: text, domain: domain, country: "us", language: "en", alertThreshold: 3, lastPosition: now, previousPosition: before,
+                bestPosition: nil, lastUrl: nil, lastError: nil, lastCheckedAt: checked ? Date() : nil, boostUntil: nil, compared: compared)
+    }
+
+    func testMovement() {
+        XCTAssertEqual(keyword("a", checked: false).movement, .unchecked)
+        XCTAssertEqual(keyword("a", now: 30, compared: false).movement, .first)
+        XCTAssertEqual(keyword("a", now: 30, compared: nil).movement, .first, "an older cache")
+        XCTAssertEqual(keyword("a", now: 30).movement, .entered)
+        XCTAssertEqual(keyword("a", before: 30).movement, .left)
+        XCTAssertEqual(keyword("a").movement, .outside)
+        XCTAssertEqual(keyword("a", now: 8, before: 14).movement, .up(6))
+        XCTAssertEqual(keyword("a", now: 14, before: 8).movement, .down(6))
+        XCTAssertEqual(keyword("a", now: 8, before: 8).movement, .same)
+    }
+
+    func testKeywordsAreGroupedByWebsite() {
+        let groups = KeywordGroup.make([keyword("zebra"), keyword("we heart it", "weheartit.net", now: 31, before: 28), keyword("apple", "www.Xtube.fit"),
+                                        keyword("xtube", now: 30, before: 41), keyword("best", now: 4)])
+        XCTAssertEqual(groups.map(\.domain), ["weheartit.net", "xtube.fit"])
+        XCTAssertEqual(groups[1].keywords.map(\.keyword), ["best", "xtube", "apple", "zebra"])
+        XCTAssertEqual([groups[1].ranked, groups[1].rising, groups[1].falling], [2, 2, 0])
+        XCTAssertEqual(groups[0].falling, 1)
     }
 }

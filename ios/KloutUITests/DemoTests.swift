@@ -8,7 +8,7 @@ final class DemoTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = true
         app = XCUIApplication()
-        app.launchArguments = ["-demo", "-tab", "overview", "-metric", "visitors", "-period", "30"]
+        app.launchArguments = ["-demo", "-tab", "overview", "-metric", "visitors", "-period", "30", "-closedDomains", ""]
     }
 
     private func shot(_ name: String) {
@@ -106,6 +106,32 @@ final class DemoTests: XCTestCase {
         app.swipeUp()
         shot("demo-14-drivers")
         checkTargets("Insight")
+    }
+
+    func testRankingGroups() {
+        // Without a fixed launch value, so that folding is really remembered.
+        app.launchArguments = ["-demo", "-tab", "rankings"]
+        app.launch()
+        let domains = app.buttons.matching(identifier: "domain"), rows = app.buttons.matching(identifier: "keywordRow"), all = app.buttons["toggleAll"]
+        XCTAssertTrue(domains.firstMatch.waitForExistence(timeout: 30))
+        if rows.count == 0 { all.tap() }
+        XCTAssertEqual(domains.count, 3)
+        XCTAssertEqual(rows.count, 8)
+        shot("demo-15-groups")
+        all.tap()
+        XCTAssertTrue(rows.firstMatch.waitForNonExistence(timeout: 5), "closing all hides the keywords")
+        XCTAssertEqual(domains.count, 3)
+        shot("demo-16-groups-closed")
+        checkTargets("Closed groups")
+        domains.element(boundBy: 2).tap()
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(rows.count, 6, "only that website's keywords")
+        shot("demo-17-one-group")
+        checkTargets("One group")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30))
+        XCTAssertEqual(rows.count, 6, "still folded after a restart")
     }
 
     func testOtherNumbers() {

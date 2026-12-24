@@ -68,10 +68,15 @@ enum Demo {
                 likes: p.4, replies: 3, reposts: 5, views: p.3)
     }
 
-    static let keywords = [keyword("xtube", 8, 14, true), keyword("free workout videos", 23, 21, false), keyword("xtube fit", nil, nil, false)]
-    private static func keyword(_ text: String, _ now: Int?, _ before: Int?, _ boost: Bool) -> Keyword {
-        Keyword(id: UUID(), siteId: site.id, keyword: text, domain: "xtube.fit", country: "us", language: "en", alertThreshold: 3, lastPosition: now,
-                previousPosition: before, bestPosition: now, lastUrl: nil, lastError: nil, lastCheckedAt: Date(), boostUntil: boost ? Date().addingTimeInterval(200_000) : nil)
+    static let keywords = [
+        keyword("xtube.fit", "xtube", 8, 14, boost: true), keyword("xtube.fit", "free workout videos", 23, 21), keyword("xtube.fit", "xtube fit", nil, nil),
+        keyword("xtube.fit", "home workout app", 64, nil), keyword("xtube.fit", "stretching for beginners", nil, 97), keyword("xtube.fit", "yoga at home", 31, 31),
+        keyword("flipagram.org", "flipagram", 4, nil, compared: false), keyword("weheartit.net", "we heart it", 28, 31),
+    ]
+    private static func keyword(_ domain: String, _ text: String, _ now: Int?, _ before: Int?, boost: Bool = false, compared: Bool = true) -> Keyword {
+        Keyword(id: UUID(), siteId: site.id, keyword: text, domain: domain, country: "us", language: "en", alertThreshold: 3, lastPosition: now,
+                previousPosition: before, bestPosition: now, lastUrl: nil, lastError: nil, lastCheckedAt: Date(),
+                boostUntil: boost ? Date().addingTimeInterval(200_000) : nil, compared: compared)
     }
 }
 #endif

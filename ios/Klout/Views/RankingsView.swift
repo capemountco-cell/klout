@@ -4,6 +4,8 @@ import SwiftUI
 struct RankingsView: View {
     @Environment(AppModel.self) private var model
     @State private var adding = false
+    /// Websites that are folded away, separated by spaces.
+    @AppStorage("closedDomains") private var closedDomains = ""
 
     var body: some View {
         NavigationStack {
@@ -31,11 +33,17 @@ struct RankingsView: View {
         if model.searchKeyMissing { Notice(icon: "key", text: "Rank checks start once the Serper key is added on the server.") }
         if let error = model.rankingsError { Notice(icon: "exclamationmark.triangle", text: error) }
         if model.keywords.isEmpty { ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, minHeight: 200) }
-        ForEach(model.keywords) { k in
-            NavigationLink(value: k.id) { row(k) }
-                .buttonStyle(PressableCard())
-                .accessibilityIdentifier("keywordRow")
+        let groups = KeywordGroup.make(model.keywords)
+        if groups.count > 1 {
+            let allClosed = groups.allSatisfy { closed.contains($0.domain) }
+            Button { setClosed(allClosed ? [] : Set(groups.map(\.domain))) } label: {
+                Label(allClosed ? "Open all" : "Close all", systemImage: allClosed ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
+                    .font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                    .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(PressableCard()).accessibilityIdentifier("toggleAll")
         }
+        ForEach(groups) { group($0) }
         if !model.alerts.isEmpty {
             SectionTitle("Recent changes").padding(.top, 16)
             VStack(alignment: .leading, spacing: 16) {
@@ -53,25 +61,80 @@ struct RankingsView: View {
         }
     }
 
+    // MARK: Websites
+
+    private var closed: Set<String> { Set(closedDomains.split(separator: " ").map(String.init)) }
+    private func setClosed(_ domains: Set<String>) { withAnimation(.snappy) { closedDomains = domains.sorted().joined(separator: " ") } }
+
+    /// A website with its keywords. Tapping its name opens or closes it.
+    private func group(_ g: KeywordGroup) -> some View {
+        let open = !closed.contains(g.domain)
+        return VStack(spacing: 0) {
+            Button { setClosed(open ? closed.union([g.domain]) : closed.subtracting([g.domain])) } label: { header(g, open: open) }
+                .buttonStyle(PressableCard())
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(open ? "Open" : "Closed")
+                .accessibilityIdentifier("domain")
+            if open {
+                ForEach(g.keywords) { k in
+                    Hairline()
+                    NavigationLink(value: k.id) { row(k) }
+                        .buttonStyle(PressableCard())
+                        .accessibilityIdentifier("keywordRow")
+                }
+            }
+        }
+        .panel(padding: 0)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+    }
+
+    private func header(_ g: KeywordGroup, open: Bool) -> some View {
+        HStack(spacing: 12) {
+            SiteIcon(domain: g.domain, name: g.domain)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(g.domain).font(.title3.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
+                Text("\(g.keywords.count) \(g.keywords.count == 1 ? "keyword" : "keywords") · \(g.ranked) in top \(Config.rankDepth)")
+                    .font(.subheadline).monospacedDigit().foregroundStyle(Theme.secondary)
+                if g.rising + g.falling > 0 {
+                    HStack(spacing: 12) {
+                        if g.rising > 0 { Label("\(g.rising) up", systemImage: "arrow.up").foregroundStyle(Theme.positive) }
+                        if g.falling > 0 { Label("\(g.falling) down", systemImage: "arrow.down").foregroundStyle(Theme.negative) }
+                    }
+                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.down").font(.body.weight(.semibold)).foregroundStyle(Theme.secondary)
+                .rotationEffect(.degrees(open ? 180 : 0)).frame(width: 28)
+        }
+        .multilineTextAlignment(.leading)
+        .padding(18).frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
     private func row(_ k: Keyword) -> some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(k.keyword).font(.title3.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(2).multilineTextAlignment(.leading)
-                Text("\(k.domain) · \(k.country.uppercased())").font(.callout).foregroundStyle(Theme.secondary).lineLimit(1)
-                if k.isBoosted() { Label("Every 3 hours", systemImage: "bolt.fill").font(.subheadline.weight(.medium)).foregroundStyle(Theme.accent) }
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(k.keyword).font(.body.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(2).multilineTextAlignment(.leading)
+                HStack(spacing: 8) {
+                    Text(k.country.uppercased()).foregroundStyle(Theme.secondary)
+                    if k.isBoosted() { Label("Every 3 hours", systemImage: "bolt.fill").foregroundStyle(Theme.accent) }
+                }
+                .font(.subheadline.weight(.medium)).lineLimit(1)
             }
             Spacer(minLength: 0)
             if model.checking.contains(k.id) {
                 ProgressView().controlSize(.large).tint(.white)
             } else {
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text(k.positionText).font(.system(size: 34, weight: .semibold)).monospacedDigit().foregroundStyle(Theme.ink)
-                    ChangeLabel(keyword: k)
+                VStack(alignment: .trailing, spacing: 6) {
+                    Text(k.positionText).font(.title.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.ink)
+                    MovementBadge(keyword: k)
                 }
             }
+            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
         }
-        .frame(minHeight: 64)
-        .panel()
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .frame(maxWidth: .infinity, minHeight: 76)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -83,20 +146,36 @@ extension Keyword {
     }
 }
 
-struct ChangeLabel: View {
+/// Which way a keyword went since the check before: an arrow, a number and a
+/// word, so it never depends on colour alone.
+struct MovementBadge: View {
     let keyword: Keyword
+
     var body: some View {
-        Group {
-            if let c = keyword.change, c != 0 {
-                Label("\(abs(c))", systemImage: c > 0 ? "arrow.up" : "arrow.down")
-                    .labelStyle(.titleAndIcon)
-                    .foregroundStyle(c > 0 ? Theme.positive : Theme.negative)
-                    .accessibilityLabel(c > 0 ? "Up \(c)" : "Down \(-c)")
-            } else {
-                Text(keyword.lastCheckedAt == nil ? "Not checked yet" : keyword.change == 0 ? "No change" : "").foregroundStyle(Theme.secondary)
-            }
+        let depth = Config.rankDepth
+        switch keyword.movement {
+        case .up(let n): badge("arrow.up", "\(n)", Theme.positive, "Up \(n), was #\(keyword.previousPosition ?? 0)")
+        case .down(let n): badge("arrow.down", "\(n)", Theme.negative, "Down \(n), was #\(keyword.previousPosition ?? 0)")
+        case .entered: badge("arrow.up", "Entered", Theme.positive, "Entered the top \(depth)")
+        case .left: badge("arrow.down", "was #\(keyword.previousPosition ?? 0)", Theme.negative, "Left the top \(depth), was #\(keyword.previousPosition ?? 0)")
+        case .same: badge("minus", "Same", Theme.secondary, "No change")
+        case .outside: badge("minus", "Same", Theme.secondary, "Still outside the top \(depth)")
+        case .first: badge("clock", "First check", Theme.secondary, "First check, nothing to compare yet")
+        case .unchecked: badge("clock", "Not checked", Theme.secondary, "Not checked yet")
         }
-        .font(.subheadline.weight(.semibold)).monospacedDigit()
+    }
+
+    private func badge(_ icon: String, _ text: String, _ color: Color, _ spoken: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon).font(.footnote.weight(.bold))
+            Text(text)
+        }
+        .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(color).lineLimit(1)
+        .padding(.horizontal, 9).padding(.vertical, 4)
+        .background(color.opacity(0.16), in: Capsule())
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
     }
 }
 
@@ -138,7 +217,8 @@ struct KeywordView: View {
             Text(k.positionText).font(.system(size: 88, weight: .semibold)).tracking(-3).monospacedDigit().foregroundStyle(Theme.ink)
                 .lineLimit(1).minimumScaleFactor(0.5)
             HStack(spacing: 14) {
-                if k.lastPosition == nil && k.lastCheckedAt != nil { Text("Not in Google's top \(Config.rankDepth)") } else { ChangeLabel(keyword: k) }
+                MovementBadge(keyword: k)
+                if let before = k.previousPosition, k.lastPosition != nil, before != k.lastPosition { Text("Was #\(before)").monospacedDigit() }
                 if let best = k.bestPosition { Text("Best #\(best)").monospacedDigit() }
             }
             .font(.body).foregroundStyle(Theme.secondary)
@@ -146,6 +226,7 @@ struct KeywordView: View {
         .padding(.vertical, 8)
 
         if model.searchKeyMissing { Notice(icon: "key", text: "Rank checks start once the Serper key is added on the server.") }
+        if k.lastPosition == nil, k.lastCheckedAt != nil { Text("Not in Google's top \(Config.rankDepth) right now.").font(.callout).foregroundStyle(Theme.secondary) }
         if let e = k.lastError { Notice(icon: "exclamationmark.triangle", text: "The last check failed: \(e). Klout will try again within the hour.") }
 
         VStack(alignment: .leading, spacing: 8) {

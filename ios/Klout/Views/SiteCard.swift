@@ -9,7 +9,7 @@ struct SiteCard: View {
         let f = figures.current, change = f.change(.visitors, from: figures.previous)
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                SiteIcon(site: site)
+                SiteIcon(domain: site.domain, name: site.name)
                 Text(site.name).font(.title3.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 if let change {
@@ -34,11 +34,12 @@ struct SiteCard: View {
 }
 
 /// The site's own favicon, or its first letter.
-private struct SiteIcon: View {
-    let site: Site
+struct SiteIcon: View {
+    let domain: String?
+    let name: String
     var body: some View {
-        AsyncImage(url: site.domain.flatMap { URL(string: "https://\($0)/favicon.ico") }) { $0.resizable().scaledToFit() } placeholder: {
-            Text(site.name.prefix(1).uppercased()).font(.system(size: 16, weight: .bold)).foregroundStyle(.black)
+        AsyncImage(url: domain.flatMap { URL(string: "https://\($0)/favicon.ico") }) { $0.resizable().scaledToFit() } placeholder: {
+            Text(name.prefix(1).uppercased()).font(.system(size: 16, weight: .bold)).foregroundStyle(.black)
                 .frame(width: 32, height: 32).background(.white)
         }
         .frame(width: 32, height: 32)

@@ -163,22 +163,18 @@ struct Keyword: Codable, Identifiable, Hashable {
     let lastCheckedAt: Date?
     /// Checked every 3 hours until then, daily afterwards.
     var boostUntil: Date?
+    /// True once there are two checks to compare. Missing in older caches.
+    var compared: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case boostUntil = "boost_until"
-        case id, keyword, domain, country, language
+        case id, keyword, domain, country, language, compared
         case siteId = "site_id", alertThreshold = "alert_threshold", lastPosition = "last_position"
         case previousPosition = "previous_position", bestPosition = "best_position", lastUrl = "last_url"
         case lastError = "last_error", lastCheckedAt = "last_checked_at"
     }
 
     func isBoosted(now: Date = Date()) -> Bool { boostUntil.map { $0 > now } ?? false }
-
-    /// Places gained since the previous check; negative means it slipped.
-    var change: Int? {
-        guard let lastPosition, let previousPosition else { return nil }
-        return previousPosition - lastPosition
-    }
 }
 
 struct RankCheck: Codable, Identifiable, Hashable {
