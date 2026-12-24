@@ -44,9 +44,9 @@ final class LiveFlowTests: XCTestCase {
         domain.tap()
         domain.typeText("xtube.fit")
         app.textFields["siteName"].tap()
-        app.textFields["siteName"].typeText("xtube")
+        app.textFields["siteName"].typeText("xtube.fit")
         app.buttons["Save"].tap()
-        let row = app.staticTexts["xtube"].firstMatch
+        let row = app.staticTexts["xtube.fit"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30))
         row.tap()
 
@@ -99,14 +99,14 @@ final class LiveFlowTests: XCTestCase {
         let keyword = app.textFields["keyword"]
         XCTAssertTrue(keyword.waitForExistence(timeout: 10))
         keyword.tap()
-        keyword.typeText("xtube fit")
+        keyword.typeText("xtube")
         shot("06-add-keyword")
         app.buttons["Add"].tap()
         let ranked = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", ".*(#[0-9]+|100\\+).*")).firstMatch
         let rankedRow = app.buttons.matching(NSPredicate(format: "label MATCHES %@", ".*(#[0-9]+|100\\+).*")).firstMatch
         XCTAssertTrue(ranked.waitForExistence(timeout: 45) || rankedRow.exists, "Google position arrives")
         shot("07-rankings")
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'xtube fit'")).firstMatch.tap()
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'xtube'")).firstMatch.tap()
         XCTAssertTrue(app.staticTexts["History"].waitForExistence(timeout: 15))
         shot("08-keyword")
 
@@ -125,8 +125,8 @@ final class LiveFlowTests: XCTestCase {
         app.terminate()
         app.launch()
         tabs["Sites"].tap()
-        XCTAssertTrue(app.staticTexts["xtube"].firstMatch.waitForExistence(timeout: 30))
-        app.staticTexts["xtube"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["xtube.fit"].firstMatch.waitForExistence(timeout: 30))
+        app.staticTexts["xtube.fit"].firstMatch.tap()
         app.swipeUp()
         app.swipeUp()
         app.buttons["Delete website"].firstMatch.tap()
