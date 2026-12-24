@@ -105,7 +105,7 @@ struct ChangeLabel: View {
                     .foregroundStyle(c > 0 ? Theme.accent : Theme.negative)
                     .accessibilityLabel(c > 0 ? "Up \(c)" : "Down \(-c)")
             } else {
-                Text(keyword.lastCheckedAt == nil ? "Not checked yet" : "No change").foregroundStyle(Theme.secondary)
+                Text(keyword.lastCheckedAt == nil ? "Not checked yet" : keyword.change == 0 ? "No change" : "").foregroundStyle(Theme.secondary)
             }
         }
         .font(.caption.weight(.medium)).monospacedDigit()
@@ -258,7 +258,7 @@ private struct RankChart: View {
                 }
             }
             .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+                AxisMarks(preset: .aligned, values: .automatic(desiredCount: 3)) { _ in
                     AxisValueLabel(format: .dateTime.day().month(.abbreviated)).foregroundStyle(Theme.secondary)
                 }
             }

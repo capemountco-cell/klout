@@ -102,7 +102,7 @@ struct LiveView: View {
         .chartYScale(domain: 0...max(series.map(\.views).max() ?? 0, 4))
         .chartYAxis(.hidden)
         .chartXAxis {
-            AxisMarks(values: .stride(by: .minute, count: 10)) { _ in
+            AxisMarks(preset: .aligned, values: .stride(by: .minute, count: 10)) { _ in
                 AxisValueLabel(format: .dateTime.hour().minute()).foregroundStyle(Theme.secondary)
             }
         }

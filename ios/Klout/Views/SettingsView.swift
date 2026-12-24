@@ -66,9 +66,10 @@ struct AccessSheet: View {
             Form {
                 Section {
                     TextField("Handle", text: $handle)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.username).accessibilityIdentifier("handle")
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("handle")
                     SecureField("6-digit PIN", text: $pin)
-                        .keyboardType(.numberPad).textContentType(mode == .save ? .newPassword : .password).accessibilityIdentifier("pin")
+                        // A password type makes iOS cover the field with "Use Strong Password?".
+                        .keyboardType(.numberPad).textContentType(.oneTimeCode).accessibilityIdentifier("pin")
                         .onChange(of: pin) { _, v in pin = String(v.filter(\.isNumber).prefix(6)) }
                 } footer: {
                     Text(mode == .save ? "3–32 letters, numbers or hyphens. There's no email on file, so a forgotten PIN can't be reset."

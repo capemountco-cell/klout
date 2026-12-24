@@ -173,7 +173,7 @@ struct TrendChart: View {
             .chartYScale(domain: 0...max((items.map(\.value).max() ?? 0) / scale * 1.1, metric == .conversion ? 5 : 1))
             .chartXSelection(value: $selected)
             .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                AxisMarks(preset: .aligned, values: .automatic(desiredCount: 4)) { _ in
                     AxisValueLabel(format: Self.utcDay).foregroundStyle(Theme.secondary)
                 }
             }
