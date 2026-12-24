@@ -49,6 +49,9 @@ jobs:
           print(p[-1]['udid'])")
           echo "SIM=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id" || true
+      - name: Wait until the simulator has started
+        if: startsWith(matrix.part, 'screens') || startsWith(matrix.part, 'live')
+        run: xcrun simctl bootstatus "$SIM" -b
       - name: Unit tests
         if: matrix.part == 'unit'
         run: |

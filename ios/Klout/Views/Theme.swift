@@ -326,10 +326,13 @@ struct GlassField: View {
                 .accessibilityIdentifier(id)
                 .padding(.horizontal, 20)
                 .frame(minHeight: 58)
-                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(focused ? Color.white.opacity(0.5) : Theme.hairline, lineWidth: 1))
-                .contentShape(Rectangle())
-                .onTapGesture { focused = true }
+                // Only the space around the text: on the text itself iOS already
+                // handles the tap, and doing it twice can stall the keyboard.
+                .background { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.panel).onTapGesture { focused = true } }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(focused ? Color.white.opacity(0.5) : Theme.hairline, lineWidth: 1).allowsHitTesting(false)
+                }
         }
     }
 }
