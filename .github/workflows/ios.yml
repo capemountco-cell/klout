@@ -1,0 +1,69 @@
+name: iOS app
+
+# Builds, tests and packages the iPhone app. Put [live] in a commit message to
+# also run the end-to-end test, which creates throwaway data in the backend.
+on:
+  push:
+    branches: ["claude/ios-**", "main"]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ios
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -version
+      - name: Pick a simulator
+        run: |
+          id=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          p=[x for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')]
+          print(p[-1]['udid'])")
+          echo "SIM=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id" || true
+      - name: Unit tests
+        run: |
+          xcodebuild test -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" \
+            -derivedDataPath build/dd -only-testing:KloutTests -quiet
+      - name: Live end-to-end test
+        if: contains(github.event.head_commit.message, '[live]')
+        run: |
+          xcodebuild test -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" \
+            -derivedDataPath build/dd -only-testing:KloutUITests -resultBundlePath build/live.xcresult -quiet
+      - name: Export screenshots
+        if: always() && contains(github.event.head_commit.message, '[live]')
+        run: xcrun xcresulttool export attachments --path build/live.xcresult --output-path build/screenshots
+      - uses: actions/upload-artifact@v4
+        if: always() && contains(github.event.head_commit.message, '[live]')
+        with:
+          name: screenshots
+          path: ios/build/screenshots
+      - name: Build the unsigned .ipa
+        run: |
+          xcodebuild build -project Klout.xcodeproj -scheme Klout -configuration Release -sdk iphoneos \
+            -destination generic/platform=iOS -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet
+          mkdir -p build/Payload
+          cp -R build/dd/Build/Products/Release-iphoneos/Klout.app build/Payload/
+          cd build && zip -qry Klout.ipa Payload && ls -l Klout.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Klout-ipa
+          path: ios/build/Klout.ipa

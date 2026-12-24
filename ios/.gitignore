@@ -1,0 +1,5 @@
+Klout.xcodeproj/
+Klout/Info.plist
+build/
+DerivedData/
+.DS_Store
