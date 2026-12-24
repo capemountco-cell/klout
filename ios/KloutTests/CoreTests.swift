@@ -127,8 +127,6 @@ final class CoreTests: XCTestCase {
         let week = Array(days.prefix(7))
         XCTAssertEqual(ChartDays.markers((0..<7).map { day($0, 1) }, in: week).count, 7)
         XCTAssertEqual(ChartDays.snap(3, to: [day(4, 1)], in: week), 3)
-        XCTAssertEqual(ChartDays.labels(days), [days[0], days[9], days[19], days[29]])
-        XCTAssertEqual(ChartDays.labels(["a"]), ["a"])
         XCTAssertTrue(ChartDays.markers([], in: []).isEmpty)
     }
 
@@ -177,13 +175,28 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(cards[1].current.visitors, 0)
     }
 
-    func testCurvePassesThroughEveryDayAndNeverDipsUnderZero() {
-        let points = [0, 0, 90, 88, 0, 0].enumerated().map { CGPoint(x: Double($0) * 10, y: 100 - Double($1)) }
-        let curve = Curve.segments(points, floor: 100)
-        XCTAssertEqual(curve.map(\.to), Array(points.dropFirst()))
-        XCTAssertTrue(curve.allSatisfy { $0.control1.y <= 100 && $0.control2.y <= 100 })
-        XCTAssertNotEqual(curve[2].control2.y, points[3].y, "nearly equal days don't make a flat step")
-        XCTAssertTrue(Curve.segments([CGPoint(x: 0, y: 0)], floor: 0).isEmpty)
+    func testColumns() {
+        XCTAssertEqual(Columns.height(50, of: 100, room: 150, least: 4), 75)
+        XCTAssertEqual(Columns.height(1, of: 10_000, room: 150, least: 4), 4, "one visitor still shows")
+        XCTAssertEqual(Columns.height(0, of: 100, room: 150, least: 4), 0)
+        XCTAssertEqual(Columns.height(0, of: 0, room: 150, least: 4), 0)
+        // Every column can be hit, and a finger past the edge gets the last one.
+        XCTAssertEqual((0..<30).map { Columns.index(at: (Double($0) + 0.5) / 30, count: 30) }, Array(0..<30))
+        XCTAssertEqual(Columns.index(at: 1.2, count: 30), 29)
+        XCTAssertEqual(Columns.index(at: -0.1, count: 30), 0)
+        XCTAssertEqual(Columns.rank(1), 1)
+        XCTAssertEqual(Columns.rank(100), 0, accuracy: 0.0001)
+        XCTAssertGreaterThan(Columns.rank(5) - Columns.rank(10), Columns.rank(85) - Columns.rank(90))
+    }
+
+    func testMinutesEndWithTheCurrentOne() {
+        let now = Date(timeIntervalSince1970: 1_800_000_030)
+        let at = { (ago: Double, views: Int) in LivePoint(bucket: Date(timeIntervalSince1970: 1_800_000_000 - ago * 60), views: views) }
+        let m = Columns.minutes([at(0, 3), at(29, 2), at(30, 9)], now: now)
+        XCTAssertEqual(m.count, 30)
+        XCTAssertEqual(m.last, 3)
+        XCTAssertEqual(m.first, 2, "older minutes are left out")
+        XCTAssertEqual(m.reduce(0, +), 5)
     }
 
     // MARK: Insights

@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 /// Who is on the site right now.
@@ -108,21 +107,27 @@ struct LiveSection: View {
     }
 
     private func minutes(_ series: [LivePoint]) -> some View {
-        let now = Date()
-        return Chart(series, id: \.bucket) { p in
-            BarMark(x: .value("Minute", p.bucket, unit: .minute), y: .value("Page views", p.views))
-                .foregroundStyle(Theme.accent).cornerRadius(3)
-        }
-        .chartXScale(domain: now.addingTimeInterval(-30 * 60)...now.addingTimeInterval(60))
-        .chartYScale(domain: 0...max(series.map(\.views).max() ?? 0, 4))
-        .chartYAxis(.hidden)
-        .chartXAxis {
-            AxisMarks(preset: .aligned, values: .stride(by: .minute, count: 10)) { _ in
-                AxisValueLabel(format: .dateTime.hour().minute()).font(.footnote).foregroundStyle(Theme.secondary)
+        let views = Columns.minutes(series, now: Date())
+        return VStack(spacing: 8) {
+            Canvas { context, size in
+                let most = Double(max(views.max() ?? 0, 4))
+                for (i, v) in views.enumerated() {
+                    let b = ColumnDrawing.bar(i, of: views.count, in: size.width)
+                    let h = Columns.height(Double(v), of: most, room: size.height, least: 4)
+                    context.fill(ColumnDrawing.column(b.x, size.height - max(h, 3), b.width, max(h, 3)),
+                                 with: .color(v == 0 ? ColumnDrawing.faint : i == views.count - 1 ? .white : Theme.people))
+                }
             }
+            .frame(height: 110)
+            HStack {
+                Text("30 minutes ago")
+                Spacer()
+                Text("Now")
+            }
+            .font(.footnote).foregroundStyle(Theme.secondary)
         }
-        .frame(height: 120)
-        .accessibilityLabel("Page views per minute over the last 30 minutes")
+        .accessibilityElement()
+        .accessibilityLabel("Pages opened each minute over the last 30 minutes, \(views.reduce(0, +)) in all")
     }
 
     private func list(_ title: String, _ rows: [BarList.Row], _ empty: String, open: ((BarList.Row) -> Void)? = nil) -> some View {

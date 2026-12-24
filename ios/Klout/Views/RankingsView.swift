@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 struct RankingsView: View {
@@ -388,61 +387,62 @@ private struct AllChecks: View {
     }
 }
 
-/// Position over time, with #1 at the top. A check that didn't find the site is
-/// a hollow dot at the bottom, and breaks the line.
+/// One column per check. Taller is closer to #1; a ring means it wasn't found.
 private struct RankChart: View {
     let checks: [RankCheck]
-    @State private var selected: Date?
-
-    private var runs: [(check: RankCheck, run: Int)] {
-        var run = 0
-        return checks.map { c in
-            if c.position == nil { run += 1 }
-            return (c, run)
-        }
-    }
+    @State private var picked: Int?
+    private let height: CGFloat = 216
 
     var body: some View {
-        let worst = max(checks.compactMap(\.position).max() ?? 10, 10)
-        let floor = -Double(worst) * 1.18
-        let picked = selected.flatMap { s in checks.min { abs($0.checkedAt.timeIntervalSince(s)) < abs($1.checkedAt.timeIntervalSince(s)) } }
-        let hours = (checks.last?.checkedAt.timeIntervalSince(checks.first?.checkedAt ?? .now) ?? 0) < 2 * 86_400
+        let shown = Array(checks.suffix(30)), index = min(picked ?? shown.count - 1, shown.count - 1)
+        let best = shown.compactMap(\.position).min()
         VStack(alignment: .leading, spacing: 8) {
-            Text(picked.map { "\($0.checkedAt.formatted(.dateTime.day().month(.abbreviated).hour().minute())): \($0.position.map { "#\($0)" } ?? "not found")" } ?? "Higher is better. Hollow dots: not found.")
-                .font(.subheadline).monospacedDigit().foregroundStyle(Theme.secondary)
-            Chart {
-                ForEach(runs, id: \.check.id) { c, run in
+            HStack(alignment: .firstTextBaseline) {
+                Text(Self.when(shown[index].checkedAt)).foregroundStyle(Theme.secondary)
+                Spacer(minLength: 8)
+                Text(Self.place(shown[index])).font(.title3.weight(.semibold)).foregroundStyle(Theme.ink)
+            }
+            .font(.subheadline).monospacedDigit()
+            Canvas { context, size in
+                let width = size.width, floor = size.height - 4, room = size.height - 34
+                let lit = ColumnDrawing.box(index, of: shown.count, in: width), band = min(lit.width, 48)
+                context.fill(Path(roundedRect: CGRect(x: lit.midX - band / 2, y: 0, width: band, height: size.height), cornerRadius: min(band / 2, 12), style: .continuous),
+                             with: .color(Color(rgb: 0x2F2F32)))
+                // Where first place would reach.
+                var first = Path()
+                first.move(to: CGPoint(x: 26, y: floor - room))
+                first.addLine(to: CGPoint(x: width, y: floor - room))
+                context.stroke(first, with: .color(ColumnDrawing.faint), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                context.draw(Text("#1").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary), at: CGPoint(x: 0, y: floor - room), anchor: .leading)
+                for (i, c) in shown.enumerated() {
+                    let b = ColumnDrawing.bar(i, of: shown.count, in: width)
                     if let p = c.position {
-                        // Negated so that #1 sits at the top.
-                        LineMark(x: .value("Time", c.checkedAt), y: .value("Position", -Double(p)), series: .value("Run", run))
-                            .foregroundStyle(Theme.accent).lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                        if checks.count <= 30 || picked?.id == c.id {
-                            PointMark(x: .value("Time", c.checkedAt), y: .value("Position", -Double(p))).foregroundStyle(Theme.accent).symbolSize(90)
+                        let h = 18 + CGFloat(Columns.rank(p)) * (room - 18)
+                        context.fill(ColumnDrawing.column(b.x, floor - h, b.width, h), with: .color(Theme.accent))
+                        // Every number while there's room, then only the ones that matter.
+                        if shown.count <= 12 || i == index || (p == best && shown.lastIndex { $0.position == best } == i && abs(i - index) > 3) {
+                            ColumnDrawing.label("\(p)", at: b.x + b.width / 2, y: floor - h - 3, in: context, width: width)
                         }
                     } else {
-                        PointMark(x: .value("Time", c.checkedAt), y: .value("Position", floor * 0.96))
-                            .symbol { Circle().strokeBorder(Color.white.opacity(picked?.id == c.id ? 1 : 0.45), lineWidth: 1.5).frame(width: 9, height: 9) }
+                        let d = min(b.width - 2, 16)
+                        context.stroke(Path(ellipseIn: CGRect(x: b.x + (b.width - d) / 2, y: floor - d - 1, width: d, height: d)), with: .color(.white.opacity(0.5)), lineWidth: 1.5)
                     }
                 }
             }
-            .chartYScale(domain: floor ... 0)
-            .chartXScale(range: .plotDimension(padding: 10))
-            .chartXSelection(value: $selected)
-            .chartYAxis {
-                // Only marks inside the plot: Charts draws the others below it.
-                AxisMarks(values: (worst <= 10 ? [-1, -5, -10] : worst <= 40 ? [-1, -10, -20, -30, -40] : [-1, -25, -50, -75, -100]).filter { -$0 <= worst }) { v in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(Theme.hairline)
-                    AxisValueLabel { if let n = v.as(Int.self) { Text("#\(-n)").font(.footnote).foregroundStyle(Theme.secondary) } }
-                }
-            }
-            .chartXAxis {
-                AxisMarks(values: .automatic(desiredCount: 3)) { _ in
-                    AxisValueLabel(format: hours ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated)).font(.footnote).foregroundStyle(Theme.secondary)
-                }
-            }
-            .frame(height: 220)
+            .frame(height: height)
+            .overlay { PlotTouch { x, _ in picked = Columns.index(at: x, count: shown.count) } }
+            .accessibilityElement()
+            .accessibilityLabel("Position at each check. Taller is closer to number 1.")
+            .accessibilityValue("\(Self.when(shown[index].checkedAt)): \(Self.place(shown[index]))")
+            .accessibilityAdjustableAction { picked = max(0, min(index + ($0 == .increment ? 1 : -1), shown.count - 1)) }
+            .accessibilityIdentifier("rankChart")
+            Text("Taller is closer to #1. A ring means Google didn't show the site in that check.").font(.footnote).foregroundStyle(Theme.secondary)
         }
+        .sensoryFeedback(.selection, trigger: picked)
     }
+
+    private static func when(_ d: Date) -> String { d.formatted(.dateTime.day().month(.abbreviated).hour().minute()) }
+    private static func place(_ c: RankCheck) -> String { c.position.map { "#\($0)" } ?? "Not found" }
 }
 
 struct AddKeywordSheet: View {

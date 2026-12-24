@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One site at a glance: who's there, its visitors as a line, its revenue as bars.
+/// One site at a glance: who's there, its visitors, and its revenue below them.
 struct SiteCard: View {
     let site: Site
     /// nil while the numbers load.
@@ -31,7 +31,7 @@ struct SiteCard: View {
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
             }
             if let figures, figures.current.visitors > 0 {
-                Sparkline(visitors: figures.points.map { Double($0.visitors) }, revenue: figures.points.map { Double($0.revenueMinor) })
+                MiniColumns(visitors: figures.points.map { Double($0.visitors) }, revenue: figures.points.map { Double($0.revenueMinor) })
                     .accessibilityHidden(true)
                 if figures.current.revenueMinor > 0 {
                     Text("\(Text(Format.money(minor: Double(figures.current.revenueMinor), currency: site.currency, compact: true)).fontWeight(.semibold).foregroundStyle(Theme.ink)) revenue")
@@ -60,42 +60,16 @@ struct SiteIcon: View {
     }
 }
 
-/// Shape only, with no axis. Revenue has its own strip underneath, so the bars
-/// never run into the line.
-private struct Sparkline: View {
+/// The site's graph in miniature: visitors above the line, revenue below it.
+private struct MiniColumns: View {
     let visitors: [Double]
     let revenue: [Double]
-
-    static func height(_ sold: Bool) -> CGFloat { sold ? 64 : 40 }
 
     var body: some View {
         let sold = revenue.contains { $0 > 0 }
         Canvas { context, size in
-            guard visitors.count > 1 else { return }
-            let floor: CGFloat = 40
-            let spacing = size.width / CGFloat(visitors.count - 1)
-            let bar = min(max(spacing * 0.62, 2), 10)
-            let inset = sold ? max(bar / 2, 4) : 4
-            let step = (size.width - inset * 2) / CGFloat(visitors.count - 1)
-            let peak = max(visitors.max() ?? 0, 1), most = max(revenue.max() ?? 0, 1)
-            let points = visitors.enumerated().map { i, v in CGPoint(x: inset + CGFloat(i) * step, y: floor - 4 - CGFloat(v / peak) * (floor - 14)) }
-
-            LineShape.draw(points, floor: floor, color: Theme.people, width: 2.5, in: context)
-            if let last = points.last {
-                context.fill(LineShape.circle(last, 8), with: .color(Theme.people.opacity(0.28)))
-                context.fill(LineShape.circle(last, 4), with: .color(.white))
-            }
-            guard sold else { return }
-            for (i, r) in revenue.enumerated() where i < points.count {
-                if r > 0 {
-                    let height = 6 + CGFloat(r / most) * 16
-                    let rect = CGRect(x: points[i].x - bar / 2, y: size.height - height, width: bar, height: height)
-                    context.fill(UnevenRoundedRectangle(topLeadingRadius: bar / 2, topTrailingRadius: bar / 2).path(in: rect), with: .color(Theme.money))
-                } else {
-                    context.fill(LineShape.circle(CGPoint(x: points[i].x, y: size.height - 1.5), min(1.5, step / 4)), with: .color(.white.opacity(0.25)))
-                }
-            }
+            ColumnDrawing.mirrored(up: visitors, down: sold ? revenue : nil, line: 42, upRoom: 42, downRoom: 18, openLast: false, in: context, width: size.width)
         }
-        .frame(height: Self.height(sold))
+        .frame(height: sold ? 64 : 42)
     }
 }

@@ -59,10 +59,4 @@ enum ChartDays {
         let near = markers.compactMap { days.firstIndex(of: $0.day) }.filter { abs($0 - index) <= reach }
         return near.min { abs($0 - index) < abs($1 - index) } ?? index
     }
-
-    /// Evenly spread days to label, always including the first and last.
-    static func labels(_ days: [String], count: Int = 4) -> [String] {
-        guard days.count > count else { return days }
-        return (0..<count).map { days[$0 * (days.count - 1) / (count - 1)] }
-    }
 }

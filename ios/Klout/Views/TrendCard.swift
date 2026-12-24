@@ -1,8 +1,7 @@
-import Charts
 import SwiftUI
 
-/// The chosen number by day, a second one in bars under it, and everything about
-/// the picked day. Two plots on one time axis, so each keeps its own scale.
+/// People above the line, money below it, and everything about the picked day.
+/// Choosing a number changes only the half it belongs to.
 struct TrendCard: View {
     let overview: Overview
     let metric: Metric
@@ -11,9 +10,9 @@ struct TrendCard: View {
 
     private var days: [String] { overview.points.map(\.day) }
     private var index: Int { min(picked ?? days.count - 1, days.count - 1) }
-    private var companion: Metric? {
-        let m = metric.isMoney ? Metric.visitors : .revenue
-        return overview.points.contains { Summary(point: $0).value(m) > 0 } ? m : nil
+    private var people: Metric { metric.isMoney ? .visitors : metric }
+    private var money: Metric? {
+        metric.isMoney ? metric : overview.points.contains { $0.revenueMinor > 0 } ? .revenue : nil
     }
 
     var body: some View {
@@ -22,56 +21,61 @@ struct TrendCard: View {
         } else {
             VStack(alignment: .leading, spacing: 14) {
                 legend
-                MainPlot(overview: overview, metric: metric, markers: ChartDays.markers(mentions, in: days), index: index, showsDates: companion == nil, pick: pick)
-                if let companion {
-                    CompanionPlot(overview: overview, metric: companion, index: index, pick: pick)
+                DayColumns(up: overview.values(people, overview.points), before: overview.hasBefore ? overview.values(people, overview.before ?? []) : [],
+                           down: money.map { overview.values($0, overview.points) },
+                           upLabel: { people.format($0, currency: overview.currency, compact: true) },
+                           downLabel: { (money ?? .revenue).format($0, currency: overview.currency, compact: true) },
+                           days: days, markers: ChartDays.markers(mentions, in: days), index: index, pick: pick)
+                    .accessibilityElement()
+                    .accessibilityLabel(money.map { "\(people.label) and \($0.label.lowercased()) by day" } ?? "\(people.label) by day")
+                    .accessibilityValue("\(DayDetail.title(days[index])): \(value(people)) \(people.label.lowercased())" + (money.map { ", \(value($0)) \($0.label.lowercased())" } ?? ""))
+                    .accessibilityAdjustableAction { pick(index + ($0 == .increment ? 1 : -1), exact: true) }
+                    .accessibilityIdentifier("chart")
+                if overview.hasBefore {
+                    HStack(spacing: 8) {
+                        RoundedRectangle(cornerRadius: 3).fill(ColumnDrawing.ghost).frame(width: 10, height: 10)
+                        Text("Grey showing above: the period before was ahead")
+                    }
+                    .font(.footnote).foregroundStyle(Theme.secondary)
                 }
                 Hairline()
-                DayDetail(overview: overview, index: index, shown: [metric, companion], posts: mentions.first { $0.day == days[index] }?.count ?? 0) { picked = $0 }
+                DayDetail(overview: overview, index: index, shown: [people, money], posts: mentions.first { $0.day == days[index] }?.count ?? 0) { picked = $0 }
             }
             .panel(padding: 16)
             .sensoryFeedback(.selection, trigger: picked)
         }
     }
 
-    /// `exact` while dragging; a tap prefers a marker close to the finger.
+    /// `exact` while sliding; a tap prefers a day with posts close to the finger.
     private func pick(_ i: Int, exact: Bool) {
         let i = max(0, min(i, days.count - 1))
         picked = exact ? i : ChartDays.snap(i, to: ChartDays.markers(mentions, in: days), in: days)
     }
 
+    private func value(_ m: Metric) -> String { m.format(Summary(point: overview.points[index]).value(m), currency: overview.currency) }
+
     /// The picked day's numbers. They name the colours too, so there's no other legend.
     private var legend: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 16) {
-                    figure(metric, line: true, .leading)
-                    Spacer(minLength: 0)
-                    if let companion { figure(companion, line: false, .trailing) }
-                }
-                VStack(alignment: .leading, spacing: 10) {
-                    figure(metric, line: true, .leading)
-                    if let companion { figure(companion, line: false, .leading) }
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 16) {
+                figure(people, .leading)
+                Spacer(minLength: 0)
+                if let money { figure(money, .trailing) }
             }
-            if overview.hasBefore {
-                HStack(spacing: 7) {
-                    HStack(spacing: 4) { ForEach(0..<4, id: \.self) { _ in Circle().fill(Color.white.opacity(0.5)).frame(width: 3, height: 3) } }
-                    Text("The period before")
-                }
-                .font(.subheadline).foregroundStyle(Theme.secondary)
+            VStack(alignment: .leading, spacing: 10) {
+                figure(people, .leading)
+                if let money { figure(money, .leading) }
             }
         }
     }
 
-    private func figure(_ m: Metric, line: Bool, _ side: HorizontalAlignment) -> some View {
+    private func figure(_ m: Metric, _ side: HorizontalAlignment) -> some View {
         VStack(alignment: side, spacing: 2) {
             HStack(spacing: 7) {
-                RoundedRectangle(cornerRadius: line ? 5 : 3).fill(m.color).frame(width: 10, height: 10)
+                RoundedRectangle(cornerRadius: 3).fill(m.color).frame(width: 10, height: 10)
                 Text(m.label).font(.subheadline).foregroundStyle(Theme.secondary)
             }
-            Text(m.format(Summary(point: overview.points[index]).value(m), currency: overview.currency))
-                .font(.title2.weight(.semibold)).tracking(-0.3).monospacedDigit().foregroundStyle(Theme.ink)
+            Text(value(m)).font(.title.weight(.semibold)).tracking(-0.4).monospacedDigit().foregroundStyle(Theme.ink)
                 .contentTransition(.numericText())
         }
         .fixedSize()
@@ -82,181 +86,11 @@ struct TrendCard: View {
 extension Metric {
     var isMoney: Bool { self == .revenue || self == .rpv || self == .aov }
     var color: Color { isMoney ? Theme.money : Theme.people }
-
-    /// Money is stored in minor units; plot major units so the axis reads right.
-    func scale(_ currency: String) -> Double {
-        isMoney ? pow(10, Double(Format.digits(currency))) : self == .conversion ? 0.01 : 1
-    }
 }
 
 private extension Overview {
     var hasBefore: Bool { (before?.count ?? 0) == points.count && previous.pageviews + previous.revenueMinor > 0 }
-    func values(_ m: Metric, _ p: [DailyPoint]) -> [Double] { p.map { Summary(point: $0).value(m) / m.scale(currency) } }
-}
-
-/// What both plots share: the time axis, the side labels' width, the gestures.
-struct PlotFrame: ViewModifier {
-    let days: [String]
-    let top: Double
-    let ticks: Int
-    let suffix: String
-    let showsDates: Bool
-    let pick: (Int, Bool) -> Void
-
-    static let day: Date.FormatStyle = {
-        var s = Date.FormatStyle.dateTime.day().month(.abbreviated)
-        s.timeZone = Period.utc.timeZone
-        return s
-    }()
-
-    func body(content: Content) -> some View {
-        content
-            // Days are plotted by position, so both plots line up exactly.
-            .chartXScale(domain: -0.5...(Double(days.count) - 0.5))
-            .chartYScale(domain: 0...top)
-            .chartLegend(.hidden)
-            .chartXAxis {
-                if showsDates {
-                    AxisMarks(values: ChartDays.labels(days).compactMap { days.firstIndex(of: $0) }.map(Double.init)) { v in
-                        // The first date starts at the plot's edge instead of hanging over it.
-                        AxisValueLabel(anchor: v.index == 0 ? .topLeading : .top) {
-                            if let i = v.as(Double.self), days.indices.contains(Int(i)), let d = Period.date(days[Int(i)]) {
-                                Text(d, format: Self.day).font(.footnote).foregroundStyle(Theme.secondary).fixedSize()
-                            }
-                        }
-                    }
-                }
-            }
-            .chartYAxis {
-                AxisMarks(position: .trailing, values: .automatic(desiredCount: ticks)) { v in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Color.white.opacity(0.08))
-                    AxisValueLabel {
-                        if let n = v.as(Double.self) {
-                            Text(n.formatted(.number.notation(.compactName)) + suffix).font(.footnote).monospacedDigit().foregroundStyle(Theme.secondary)
-                                .lineLimit(1).minimumScaleFactor(0.7).frame(width: 40, alignment: .leading)
-                        }
-                    }
-                }
-            }
-            // The whole plot is the target: tap anywhere, or hold and slide.
-            .chartOverlay { proxy in
-                GeometryReader { g in
-                    if let anchor = proxy.plotFrame {
-                        let left = g[anchor].minX
-                        PlotTouch { x, sliding in
-                            if let day: Double = proxy.value(atX: x - left) { pick(Int(day.rounded()), sliding) }
-                        }
-                    }
-                }
-            }
-    }
-}
-
-private struct MainPlot: View {
-    let overview: Overview
-    let metric: Metric
-    let markers: [MentionDay]
-    let index: Int
-    let showsDates: Bool
-    let pick: (Int, Bool) -> Void
-
-    var body: some View {
-        let values = overview.values(metric, overview.points)
-        let before = overview.hasBefore ? overview.values(metric, overview.before ?? []) : []
-        let days = overview.points.map(\.day)
-        // Room above the highest point for the pictures.
-        let top = max((values + before).max() ?? 0, metric == .conversion ? 5 : 1) * (markers.isEmpty ? 1.1 : 1.3)
-        Chart {
-            RuleMark(x: .value("Day", Double(index))).foregroundStyle(Color.white.opacity(0.4)).lineStyle(StrokeStyle(lineWidth: 1))
-            if values.indices.contains(index) {
-                PointMark(x: .value("Day", Double(index)), y: .value(metric.label, values[index])).foregroundStyle(metric.color.opacity(0.3)).symbolSize(380)
-                PointMark(x: .value("Day", Double(index)), y: .value(metric.label, values[index])).foregroundStyle(Color.white).symbolSize(95)
-            }
-        }
-        .modifier(PlotFrame(days: days, top: top, ticks: 4, suffix: metric == .conversion ? "%" : "", showsDates: showsDates, pick: pick))
-        .chartBackground { proxy in
-            GeometryReader { g in
-                if let anchor = proxy.plotFrame {
-                    let plot = g[anchor]
-                    let place = { (v: [Double]) in
-                        v.enumerated().compactMap { i, y in proxy.position(for: (x: Double(i), y: y)).map { CGPoint(x: plot.minX + $0.x, y: plot.minY + $0.y) } }
-                    }
-                    let now = place(values), then = place(before)
-                    Canvas { context, _ in
-                        context.stroke(LineShape.path(then, floor: plot.maxY), with: .color(.white.opacity(0.38)), style: LineShape.dots(2))
-                        LineShape.draw(now, floor: plot.maxY, color: metric.color, width: 3, in: context)
-                    }
-                }
-            }
-        }
-        .chartOverlay { proxy in
-            GeometryReader { g in
-                if let anchor = proxy.plotFrame {
-                    let plot = g[anchor]
-                    ForEach(markers, id: \.day) { m in
-                        if let i = days.firstIndex(of: m.day), let p = proxy.position(for: (x: Double(i), y: values[i])) {
-                            MentionMarker(day: m, on: i == index)
-                                .position(x: min(max(plot.minX + p.x, 18), plot.maxX - 8), y: max(plot.minY + p.y - 26, 18))
-                        }
-                    }
-                }
-            }
-            .allowsHitTesting(false)
-        }
-        .frame(height: 230)
-        .accessibilityElement()
-        .accessibilityLabel("\(metric.label) by day")
-        .accessibilityValue("\(values.count) days, last \(metric.format((values.last ?? 0) * metric.scale(overview.currency), currency: overview.currency))")
-        .accessibilityHint("Use the previous day and next day buttons to read each day")
-        .accessibilityIdentifier("chart")
-    }
-}
-
-private struct CompanionPlot: View {
-    let overview: Overview
-    let metric: Metric
-    let index: Int
-    let pick: (Int, Bool) -> Void
-
-    var body: some View {
-        let values = overview.values(metric, overview.points)
-        let count = values.count
-        let bar: CGFloat = count <= 7 ? 20 : count <= 31 ? 6 : 2
-        Chart {
-            ForEach(values.indices, id: \.self) { i in
-                if values[i] > 0 {
-                    BarMark(x: .value("Day", Double(i)), y: .value(metric.label, values[i]), width: .fixed(bar))
-                        .foregroundStyle(metric.color.opacity(i == index ? 1 : 0.6))
-                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: bar / 2, topTrailingRadius: bar / 2))
-                } else {
-                    // A quiet day still has its place on the line.
-                    PointMark(x: .value("Day", Double(i)), y: .value(metric.label, 0)).foregroundStyle(Color.white.opacity(0.25)).symbolSize(count <= 31 ? 7 : 2)
-                }
-            }
-            RuleMark(x: .value("Day", Double(index))).foregroundStyle(Color.white.opacity(0.4)).lineStyle(StrokeStyle(lineWidth: 1))
-        }
-        .modifier(PlotFrame(days: overview.points.map(\.day), top: max(values.max() ?? 0, 1) * 1.1, ticks: 2, suffix: "", showsDates: true, pick: pick))
-        .frame(height: 110)
-        .accessibilityHidden(true)
-    }
-}
-
-/// Who posted that day, sitting on the line.
-private struct MentionMarker: View {
-    let day: MentionDay
-    let on: Bool
-    var body: some View {
-        HStack(spacing: -10) {
-            if day.avatars.isEmpty {
-                Text(day.count > 99 ? "99+" : "\(day.count)").font(.system(size: 13, weight: .bold)).monospacedDigit().foregroundStyle(.black)
-                    .minimumScaleFactor(0.7).padding(2).frame(width: 28, height: 28).background(.white, in: Circle())
-            } else {
-                ForEach(day.avatars.prefix(2), id: \.self) { Avatar(url: $0, letter: "", size: 28) }
-            }
-        }
-        .scaleEffect(on ? 1.2 : 1)
-        .animation(.snappy, value: on)
-    }
+    func values(_ m: Metric, _ p: [DailyPoint]) -> [Double] { p.map { Summary(point: $0).value(m) } }
 }
 
 struct Avatar: View {
@@ -290,6 +124,11 @@ private struct DayDetail: View {
     @State private var error: String?
 
     private var point: DailyPoint { overview.points[index] }
+    /// The same day of the period before.
+    private var then: String? {
+        guard overview.hasBefore, let before = overview.before, before.indices.contains(index), let m = shown.compactMap({ $0 }).first else { return nil }
+        return "Period before: \(m.format(Summary(point: before[index]).value(m), currency: overview.currency))"
+    }
     private struct Key: Equatable { let day: String; let count: Int }
 
     var body: some View {
@@ -299,7 +138,7 @@ private struct DayDetail: View {
                 CircleButton(icon: "chevron.left", label: "Previous day") { go(index - 1) }.disabled(index == 0)
                 VStack(spacing: 2) {
                     Text(Self.title(point.day)).font(.headline).foregroundStyle(Theme.ink).lineLimit(1).minimumScaleFactor(0.7)
-                    if isToday { Text("Today so far").font(.subheadline).foregroundStyle(Theme.secondary) }
+                    if let note = isToday ? "Today so far" : then { Text(note).font(.subheadline).monospacedDigit().foregroundStyle(Theme.secondary).lineLimit(1).minimumScaleFactor(0.7) }
                 }
                 .frame(maxWidth: .infinity)
                 .accessibilityElement(children: .combine)

@@ -1,4 +1,3 @@
-import Charts
 import SwiftUI
 
 /// Unusual days, on the overview.
@@ -96,12 +95,11 @@ private struct InsightPage: View {
                     Text(insight.explanation(currency: currency)).font(.body).foregroundStyle(Theme.ink)
                 }
                 VStack(alignment: .leading, spacing: 16) {
-                    InsightChart(insight: insight, scale: insight.measure == .revenue ? pow(10, Double(Format.digits(currency))) : 1)
+                    InsightChart(insight: insight, label: insight.measure.text(insight.actual, currency: currency))
                     VStack(alignment: .leading, spacing: 10) {
-                        key(insight.measure.title) { Capsule().fill(insight.color).frame(width: 20, height: 4) }
-                        key("Unusual day") { Circle().fill(insight.flag).frame(width: 12, height: 12) }
-                        key("Expected") { HStack(spacing: 4) { ForEach(0..<3, id: \.self) { _ in Circle().fill(Color.white.opacity(0.6)).frame(width: 3, height: 3) } } }
-                        key("Expected range") { RoundedRectangle(cornerRadius: 3).fill(Color.white.opacity(0.16)).frame(width: 20, height: 12) }
+                        key("What Klout expected") { Capsule().fill(ColumnDrawing.ghost).frame(width: 12, height: 22) }
+                        key(insight.measure.title) { Circle().fill(insight.color).frame(width: 10, height: 10) }
+                        key("The unusual day") { Circle().fill(insight.flag).frame(width: 16, height: 16) }
                     }
                 }
                 .panel(padding: 16)
@@ -159,56 +157,49 @@ private struct InsightPage: View {
     private static let names = ["utm_source": "Source", "country": "Country", "device": "Device", "page": "First page"]
 }
 
+/// The range Klout expected each day as a grey pill, and where the day landed.
 private struct InsightChart: View {
     let insight: Insight
-    let scale: Double
+    let label: String
 
     var body: some View {
-        let points = Array(insight.points.enumerated())
-        let top = insight.points.map { max($0.actual, $0.range?.high ?? 0) }.max() ?? 1
-        let days = insight.points.map(\.day)
-        Chart {
-            ForEach(points, id: \.offset) { i, p in
-                if let r = p.range {
-                    AreaMark(x: .value("Day", i), yStart: .value("Low", r.low / scale), yEnd: .value("High", r.high / scale))
-                        .foregroundStyle(Color.white.opacity(0.13)).interpolationMethod(.monotone)
-                }
-            }
-            ForEach(points, id: \.offset) { i, p in
-                if let r = p.range {
-                    LineMark(x: .value("Day", i), y: .value("Expected", r.expected / scale), series: .value("Line", "expected"))
-                        .foregroundStyle(Color.white.opacity(0.6)).lineStyle(LineShape.dots(2)).interpolationMethod(.monotone)
-                }
-            }
-            ForEach(points, id: \.offset) { i, p in
-                LineMark(x: .value("Day", i), y: .value("Actual", p.actual / scale), series: .value("Line", "actual"))
-                    .foregroundStyle(insight.color).lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round)).interpolationMethod(.monotone)
-            }
-            PointMark(x: .value("Day", days.count - 1), y: .value("Actual", insight.actual / scale)).foregroundStyle(Color.white).symbolSize(190)
-            PointMark(x: .value("Day", days.count - 1), y: .value("Actual", insight.actual / scale)).foregroundStyle(insight.flag).symbolSize(100)
-        }
-        .chartXScale(domain: -0.3...(Double(days.count) - 0.7))
-        .chartYScale(domain: 0...(max(top / scale, 1) * 1.08))
-        .chartLegend(.hidden)
-        .chartXAxis {
-            AxisMarks(preset: .aligned, values: ChartDays.labels(days).compactMap { days.firstIndex(of: $0) }) { v in
-                AxisValueLabel {
-                    if let i = v.as(Int.self), days.indices.contains(i), let d = Period.date(days[i]) {
-                        Text(d, format: PlotFrame.day).font(.footnote).foregroundStyle(Theme.secondary).fixedSize()
+        let points = insight.points
+        let most = points.map { max($0.actual, $0.range?.high ?? 0) }.max() ?? 1
+        let least = points.map { min($0.actual, $0.range?.low ?? $0.actual) }.min() ?? 0
+        VStack(spacing: 8) {
+            Canvas { context, size in
+                let spread = max(most - least, 1)
+                // Dots, not bars, so the scale doesn't have to start at zero.
+                let y = { (v: Double) in 12 + CGFloat((most - v) / spread) * (size.height - 24) }
+                for (i, p) in points.enumerated() {
+                    let b = ColumnDrawing.bar(i, of: points.count, in: size.width), x = b.x + b.width / 2, last = i == points.count - 1
+                    if let r = p.range {
+                        if last {
+                            var stem = Path()
+                            stem.move(to: CGPoint(x: x, y: y(min(max(p.actual, r.low), r.high))))
+                            stem.addLine(to: CGPoint(x: x, y: y(p.actual)))
+                            context.stroke(stem, with: .color(insight.flag), lineWidth: 3)
+                        }
+                        context.fill(ColumnDrawing.column(b.x, y(r.high), b.width, max(y(r.low) - y(r.high), 4)), with: .color(ColumnDrawing.ghost))
+                    }
+                    let radius: CGFloat = last ? 9 : 5
+                    context.fill(Path(ellipseIn: CGRect(x: x - radius, y: y(p.actual) - radius, width: radius * 2, height: radius * 2)), with: .color(last ? insight.flag : insight.color))
+                    if last {
+                        context.draw(Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink), at: CGPoint(x: x - 16, y: y(p.actual)), anchor: .trailing)
                     }
                 }
             }
-        }
-        .chartYAxis {
-            AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { v in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Color.white.opacity(0.08))
-                AxisValueLabel {
-                    if let n = v.as(Double.self) { Text(n.formatted(.number.notation(.compactName))).font(.footnote).monospacedDigit().foregroundStyle(Theme.secondary) }
-                }
+            .frame(height: 200)
+            HStack {
+                Text(date(points.first?.day))
+                Spacer()
+                Text(date(points.last?.day))
             }
+            .font(.footnote).foregroundStyle(Theme.secondary)
         }
-        .frame(height: 230)
         .accessibilityElement()
         .accessibilityLabel("\(insight.measure.title) next to the range Klout expected, day by day")
     }
+
+    private func date(_ day: String?) -> String { day.flatMap(Period.date)?.formatted(DayColumns.date) ?? "" }
 }

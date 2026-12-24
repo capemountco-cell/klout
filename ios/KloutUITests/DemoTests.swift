@@ -195,6 +195,11 @@ final class DemoTests: XCTestCase {
         let all = app.buttons["allChecks"]
         app.reveal(app.staticTexts["Ranked in 6 of 12 checks"])
         XCTAssertTrue(app.staticTexts["Ranked in 6 of 12 checks"].exists)
+        let ranks = app.descendants(matching: .any)["rankChart"].firstMatch
+        app.reveal(ranks)
+        let newest = ranks.value as? String
+        ranks.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+        XCTAssertNotEqual(ranks.value as? String, newest, "a tap picks a check")
         shot("demo-19-history")
         app.reveal(all)
         shot("demo-20-timeline")
@@ -228,6 +233,13 @@ final class DemoTests: XCTestCase {
             XCTAssertTrue(app.descendants(matching: .any)["chart"].firstMatch.waitForExistence(timeout: 15), "round \(i)")
             app.navigationBars.buttons.firstMatch.tap()
         }
+    }
+
+    func testQuarter() {
+        app.launchArguments = ["-demo", "-tab", "sites", "-metric", "visitors", "-period", "90"]
+        app.launch()
+        app.reveal(openSite())
+        shot("demo-23-quarter")
     }
 
     func testLargeText() {

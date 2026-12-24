@@ -2,10 +2,10 @@ import SwiftUI
 import UIKit
 
 /// Tap to pick, or hold and slide. UIKit's recognisers share the finger with the
-/// page, so a swipe that starts here still scrolls; SwiftUI's chart gesture
-/// held on to it and the page got stuck.
+/// page, so a swipe that starts here still scrolls; SwiftUI's own
+/// gesture held on to it and the page got stuck.
 struct PlotTouch: UIViewRepresentable {
-    /// Where the finger is, and whether it is sliding.
+    /// Where the finger is, from 0 at the left edge to 1 at the right, and whether it is sliding.
     let touch: (CGFloat, Bool) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(touch) }
@@ -26,9 +26,11 @@ struct PlotTouch: UIViewRepresentable {
         var touch: (CGFloat, Bool) -> Void
         init(_ touch: @escaping (CGFloat, Bool) -> Void) { self.touch = touch }
 
-        @objc func tapped(_ g: UITapGestureRecognizer) { touch(g.location(in: g.view).x, false) }
+        private func place(_ g: UIGestureRecognizer) -> CGFloat { g.location(in: g.view).x / max(g.view?.bounds.width ?? 1, 1) }
+
+        @objc func tapped(_ g: UITapGestureRecognizer) { touch(place(g), false) }
         @objc func held(_ g: UILongPressGestureRecognizer) {
-            if g.state == .began || g.state == .changed { touch(g.location(in: g.view).x, true) }
+            if g.state == .began || g.state == .changed { touch(place(g), true) }
         }
     }
 }
