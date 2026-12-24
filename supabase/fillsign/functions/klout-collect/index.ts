@@ -40,7 +40,10 @@ const id = (v: unknown, max = 80): v is string => typeof v === "string" && v.len
 const text = (v: unknown, max: number) => (typeof v === "string" && v ? v.slice(0, max) : null);
 
 async function collect(req: Request): Promise<Response> {
-  const origin = req.headers.get("origin");
+  // Safari sends the word "null" when the page has a no-referrer policy. That
+  // isn't a website, so fall back to the address the page reports.
+  const sent = req.headers.get("origin");
+  const origin = sent === "null" ? null : sent;
   const originHost = hostnameOf(origin) ?? hostnameOf(req.headers.get("referer"));
   const rawText = await req.text();
   if (rawText.length > 32_000) return json({ error: "payload too large" }, 413);
