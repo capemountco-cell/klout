@@ -5,6 +5,7 @@ struct RankingsView: View {
     @State private var adding = false
     /// Websites that are folded away, separated by spaces.
     @AppStorage("closedDomains") private var closedDomains = ""
+    @AppStorage("rankOrder") private var order = RankOrder.rank
 
     var body: some View {
         NavigationStack {
@@ -31,7 +32,10 @@ struct RankingsView: View {
         if model.searchKeyMissing { Notice(icon: "key", text: "Rank checks start once the Serper key is added on the server.") }
         if let error = model.rankingsError { Notice(icon: "exclamationmark.triangle", text: error) }
         if model.keywords.isEmpty { ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, minHeight: 200) }
-        let groups = KeywordGroup.make(model.keywords)
+        let groups = KeywordGroup.make(model.keywords, by: order)
+        if model.keywords.count > 1 {
+            Chips(options: RankOrder.allCases.map { ($0, $0.label) }, selection: Binding { order } set: { new in withAnimation(.snappy) { order = new } })
+        }
         if groups.count > 1 {
             let allClosed = groups.allSatisfy { closed.contains($0.domain) }
             Button { setClosed(allClosed ? [] : Set(groups.map(\.domain))) } label: {
@@ -137,7 +141,7 @@ struct GoogleSection: View {
     @State private var adding = false
 
     var body: some View {
-        let mine = model.keywords.filter { $0.siteId == siteID }
+        let mine = RankOrder.rank.sorted(model.keywords.filter { $0.siteId == siteID })
         VStack(alignment: .leading, spacing: 16) {
             if model.searchKeyMissing { Notice(icon: "key", text: "Rank checks start once the Serper key is added on the server.") }
             if let error = model.rankingsError { Notice(icon: "exclamationmark.triangle", text: error) }

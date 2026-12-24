@@ -19,7 +19,45 @@ extension Keyword {
     }
 }
 
-/// One website's keywords, best position first.
+/// What comes first in Rankings.
+enum RankOrder: String, CaseIterable {
+    case rank, climb
+
+    var label: String { self == .rank ? "Highest rank" : "Biggest climb" }
+
+    /// The other measure settles a tie, then the name, so equal rows never swap places.
+    func sorted(_ keywords: [Keyword]) -> [Keyword] {
+        keywords.sorted { a, b in
+            if let first = precedes(a, b) { return first }
+            let order = a.keyword.localizedStandardCompare(b.keyword)
+            return order == .orderedSame ? a.id.uuidString < b.id.uuidString : order == .orderedAscending
+        }
+    }
+
+    /// Nil when neither measure tells the two apart.
+    func precedes(_ a: Keyword, _ b: Keyword) -> Bool? {
+        let place = (a.lastPosition ?? .max, b.lastPosition ?? .max), climb = (a.climb, b.climb)
+        let byPlace = place.0 == place.1 ? nil : place.0 < place.1
+        let byClimb = climb.0 == climb.1 ? nil : climb.0 > climb.1
+        return self == .rank ? byPlace ?? byClimb : byClimb ?? byPlace
+    }
+}
+
+extension Keyword {
+    /// Places gained at the last check, negative when it fell. Outside the results counts as one place below them.
+    var climb: Int {
+        let outside = Config.rankDepth + 1
+        return switch movement {
+        case .up(let n): n
+        case .down(let n): -n
+        case .entered: outside - (lastPosition ?? outside)
+        case .left: (previousPosition ?? outside) - outside
+        case .unchecked, .first, .same, .outside: 0
+        }
+    }
+}
+
+/// One website's keywords, in the chosen order.
 struct KeywordGroup: Identifiable, Equatable {
     let domain: String
     let keywords: [Keyword]
@@ -29,22 +67,17 @@ struct KeywordGroup: Identifiable, Equatable {
     var rising: Int { keywords.filter { if case .up = $0.movement { true } else { $0.movement == .entered } }.count }
     var falling: Int { keywords.filter { if case .down = $0.movement { true } else { $0.movement == .left } }.count }
 
-    /// Websites stay in alphabetical order, so they don't jump around as positions change.
-    static func make(_ keywords: [Keyword]) -> [KeywordGroup] {
+    /// A website stands where its first keyword would.
+    static func make(_ keywords: [Keyword], by order: RankOrder = .rank) -> [KeywordGroup] {
         func site(_ domain: String) -> String {
             let d = domain.lowercased()
             return d.hasPrefix("www.") ? String(d.dropFirst(4)) : d
         }
         return Dictionary(grouping: keywords) { site($0.domain) }
             .map { domain, all in
-                KeywordGroup(domain: domain, keywords: all.sorted { a, b in
-                    let x = a.lastPosition ?? Int.max, y = b.lastPosition ?? Int.max
-                    if x != y { return x < y }
-                    let order = a.keyword.localizedStandardCompare(b.keyword)
-                    return order == .orderedSame ? a.id.uuidString < b.id.uuidString : order == .orderedAscending
-                })
+                KeywordGroup(domain: domain, keywords: order.sorted(all))
             }
-            .sorted { $0.domain < $1.domain }
+            .sorted { a, b in order.precedes(a.keywords[0], b.keywords[0]) ?? (a.domain < b.domain) }
     }
 }
 

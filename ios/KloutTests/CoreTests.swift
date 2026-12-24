@@ -307,9 +307,18 @@ final class CoreTests: XCTestCase {
     func testKeywordsAreGroupedByWebsite() {
         let groups = KeywordGroup.make([keyword("zebra"), keyword("we heart it", "weheartit.net", now: 31, before: 28), keyword("apple", "www.Xtube.fit"),
                                         keyword("xtube", now: 30, before: 41), keyword("best", now: 4)])
-        XCTAssertEqual(groups.map(\.domain), ["weheartit.net", "xtube.fit"])
-        XCTAssertEqual(groups[1].keywords.map(\.keyword), ["best", "xtube", "apple", "zebra"])
-        XCTAssertEqual([groups[1].ranked, groups[1].rising, groups[1].falling], [2, 2, 0])
-        XCTAssertEqual(groups[0].falling, 1)
+        XCTAssertEqual(groups.map(\.domain), ["xtube.fit", "weheartit.net"], "the site with the best position first")
+        XCTAssertEqual(groups[0].keywords.map(\.keyword), ["best", "xtube", "apple", "zebra"])
+        XCTAssertEqual([groups[0].ranked, groups[0].rising, groups[0].falling], [2, 2, 0])
+        XCTAssertEqual(groups[1].falling, 1)
+    }
+
+    func testRankingsOrder() {
+        let all = [keyword("fell", "a.com", now: 5, before: 2), keyword("out", "a.com"), keyword("left", "a.com", before: 90), keyword("first", "b.com", now: 9, compared: false),
+                   keyword("up", "c.com", now: 20, before: 60), keyword("entered", "c.com", now: 95), keyword("tie", "c.com", now: 20, before: 22)]
+        XCTAssertEqual(RankOrder.rank.sorted(all).map(\.keyword), ["fell", "first", "up", "tie", "entered", "out", "left"])
+        XCTAssertEqual(RankOrder.climb.sorted(all).map(\.keyword), ["up", "entered", "tie", "first", "out", "fell", "left"])
+        XCTAssertEqual(KeywordGroup.make(all).map(\.domain), ["a.com", "b.com", "c.com"])
+        XCTAssertEqual(KeywordGroup.make(all, by: .climb).map(\.domain), ["c.com", "b.com", "a.com"])
     }
 }
