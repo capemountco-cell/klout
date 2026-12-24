@@ -16,6 +16,12 @@ permissions:
 
 jobs:
   build:
+    name: ${{ matrix.part }}
+    # Side by side: none of these needs another's result.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[live]') && '["unit","ipa","live"]' || '["unit","ipa"]') }}
     # Intel: GitHub's Apple silicon runners were too short of capacity to start.
     runs-on: macos-15-intel
     timeout-minutes: 60
@@ -33,6 +39,7 @@ jobs:
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
           xcodebuild -version
       - name: Pick a simulator
+        if: matrix.part != 'ipa'
         run: |
           id=$(xcrun simctl list devices available -j | python3 -c "
           import json,sys
@@ -42,10 +49,12 @@ jobs:
           echo "SIM=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id" || true
       - name: Unit tests
+        if: matrix.part == 'unit'
         run: |
           xcodebuild test -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" \
             -derivedDataPath build/dd -only-testing:KloutTests -quiet
       - name: Build the unsigned .ipa
+        if: matrix.part == 'ipa'
         run: |
           xcodebuild build -project Klout.xcodeproj -scheme Klout -configuration Release -sdk iphoneos \
             -destination generic/platform=iOS -derivedDataPath build/dd \
@@ -54,19 +63,20 @@ jobs:
           cp -R build/dd/Build/Products/Release-iphoneos/Klout.app build/Payload/
           cd build && zip -qry Klout.ipa Payload && ls -l Klout.ipa
       - uses: actions/upload-artifact@v4
+        if: matrix.part == 'ipa'
         with:
           name: Klout-ipa
           path: ios/build/Klout.ipa
       - name: Live end-to-end test
-        if: contains(github.event.head_commit.message, '[live]')
+        if: matrix.part == 'live'
         run: |
           xcodebuild test -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" \
             -derivedDataPath build/dd -only-testing:KloutUITests -resultBundlePath build/live.xcresult -quiet
       - name: Export screenshots
-        if: always() && contains(github.event.head_commit.message, '[live]')
+        if: always() && matrix.part == 'live'
         run: xcrun xcresulttool export attachments --path build/live.xcresult --output-path build/screenshots
       - uses: actions/upload-artifact@v4
-        if: always() && contains(github.event.head_commit.message, '[live]')
+        if: always() && matrix.part == 'live'
         with:
           name: screenshots
           path: ios/build/screenshots
