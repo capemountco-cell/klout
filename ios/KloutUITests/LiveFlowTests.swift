@@ -36,8 +36,8 @@ final class LiveFlowTests: XCTestCase {
         app.launch()
         func tab(_ name: String) { app.buttons["tab-\(name)"].tap() }
         /// Scrolls until it can be tapped clear of the bar at the bottom.
-        func reach(_ e: XCUIElement, up: Bool = true) {
-            for _ in 0..<8 where !(e.exists && e.isHittable && e.frame.midY < app.frame.height * 0.8) { up ? app.swipeUp(velocity: .slow) : app.swipeDown(velocity: .slow) }
+        func reach(_ e: XCUIElement) {
+            app.reveal(e)
         }
         XCTAssertTrue(app.buttons["Add your website"].waitForExistence(timeout: 60), "opens without an account")
         shot("01-welcome")

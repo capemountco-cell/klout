@@ -30,13 +30,15 @@ struct TrafficSection: View {
     @ViewBuilder private func content(_ o: Overview) -> some View {
         // Right above the chart they change.
         // One row that slides, so the chart stays on the first screen.
-        ScrollView(.horizontal) {
+        ScrollViewReader { tiles in ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                ForEach(Metric.allCases) { m in tile(m, o).frame(width: typeSize.isAccessibilitySize ? 190 : 108) }
+                ForEach(Metric.allCases) { m in tile(m, o).frame(width: typeSize.isAccessibilitySize ? 190 : 108).id(m.rawValue) }
             }
             .padding(.horizontal, Theme.gutter)
         }
         .scrollIndicators(.hidden)
+        .onAppear { tiles.scrollTo(metricID, anchor: .center) }
+        }
         .padding(.horizontal, -Theme.gutter)
         .sensoryFeedback(.selection, trigger: metricID)
 

@@ -22,6 +22,7 @@ final class DemoTests: XCTestCase {
     private func openSite() -> XCUIElement {
         let row = app.buttons["siteRow"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30))
+        app.reveal(row)
         row.tap()
         let chart = app.descendants(matching: .any)["chart"].firstMatch
         XCTAssertTrue(chart.waitForExistence(timeout: 15))
@@ -45,24 +46,26 @@ final class DemoTests: XCTestCase {
         checkTargets("Traffic")
 
         let day = app.descendants(matching: .any)["pickedDay"].firstMatch
-        for _ in 0..<4 where !(day.exists && day.isHittable) { app.swipeUp(velocity: .slow) }
+        app.reveal(day)
         let today = day.label
         app.buttons["Previous day"].tap()
         XCTAssertNotEqual(day.label, today, "the arrows move a day")
         let yesterday = day.label
+        app.reveal(chart)
         chart.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
         XCTAssertNotEqual(day.label, yesterday, "a tap on the chart picks a day")
         XCTAssertNotEqual(day.label, today)
         shot("demo-02-day")
         checkTargets("Day")
 
+        app.reveal(chart)
         // The chart mustn't hold on to a swipe: the page has to move with it.
         let before = chart.frame.minY
         chart.swipeUp(velocity: .slow)
         XCTAssertLessThan(chart.frame.minY, before - 40, "a swipe on the chart scrolls the page")
-        app.swipeDown(velocity: .slow)
 
         // Back to today, which has posts.
+        app.reveal(day)
         for _ in 0..<40 where app.buttons["Next day"].isEnabled { app.buttons["Next day"].tap() }
         XCTAssertEqual(day.label, today)
         let post = app.descendants(matching: .any)["post"].firstMatch
@@ -79,6 +82,7 @@ final class DemoTests: XCTestCase {
         app.buttons["part-setup"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["working"].firstMatch.waitForExistence(timeout: 10))
         shot("demo-04b-setup")
+        app.reveal(app.buttons["fold-sales"])
         app.buttons["fold-sales"].tap()
         XCTAssertTrue(app.buttons["Create a new secret"].waitForExistence(timeout: 5), "a section opens")
         checkTargets("Setup")
@@ -132,12 +136,11 @@ final class DemoTests: XCTestCase {
         app.launch()
         let card = app.buttons["insight"].firstMatch
         _ = openSite()
-        for _ in 0..<8 where !(card.exists && card.isHittable) { app.swipeUp(velocity: .slow) }
-        app.swipeUp(velocity: .slow)
+        app.reveal(card)
         shot("demo-11-insights")
         checkTargets("Insights")
         let all = app.buttons["allInsights"]
-        for _ in 0..<4 where !all.isHittable { app.swipeUp(velocity: .slow) }
+        app.reveal(all)
         XCTAssertTrue(all.isHittable, "the page scrolls down to the insights")
         all.tap()
         XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 10))
@@ -185,16 +188,15 @@ final class DemoTests: XCTestCase {
         app.launch()
         let row = app.buttons.matching(NSPredicate(format: "identifier == 'keywordRow' AND label CONTAINS 'Last #97'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30), "a dropped keyword still says when it ranked")
-        for _ in 0..<6 where !row.isHittable { app.swipeUp(velocity: .slow) }
+        app.reveal(row)
         shot("demo-18-last-ranked")
         row.tap()
         XCTAssertTrue(app.staticTexts["lastRanked"].waitForExistence(timeout: 10))
         let all = app.buttons["allChecks"]
-        for _ in 0..<8 where !(all.exists && all.isHittable) {
-            app.swipeUp(velocity: .slow)
-            if app.staticTexts["Ranked in 6 of 12 checks"].isHittable { shot("demo-19-history") }
-        }
+        app.reveal(app.staticTexts["Ranked in 6 of 12 checks"])
         XCTAssertTrue(app.staticTexts["Ranked in 6 of 12 checks"].exists)
+        shot("demo-19-history")
+        app.reveal(all)
         shot("demo-20-timeline")
         all.tap()
         XCTAssertTrue(app.navigationBars["All checks"].waitForExistence(timeout: 10))
@@ -236,5 +238,20 @@ final class DemoTests: XCTestCase {
         _ = openSite()
         shot("demo-08-large-text")
         checkTargets("Large text")
+    }
+}
+
+extension XCUIApplication {
+    /// Scrolls until the middle of `e` is clear of the header and the bar at the bottom.
+    func reveal(_ e: XCUIElement) {
+        let height = frame.height, clear = height * 0.25...height * 0.8
+        for _ in 0..<12 {
+            let y = e.exists ? e.frame.midY : height * 2
+            if clear.contains(y), e.isHittable { return }
+            // Held at the end, so the page stops where the finger does.
+            let distance = min(max(height * 0.5 - y, -height * 0.45), height * 0.45)
+            let from = coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: distance < 0 ? 0.76 : 0.3))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: .default, thenHoldForDuration: 0.2)
+        }
     }
 }

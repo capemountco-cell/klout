@@ -3,6 +3,7 @@ import SwiftUI
 /// Every site on one screen: what just changed, the totals, then each site.
 struct SitesView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var path: [Route] = []
     @State private var sheet: Sheet?
     /// The figures for every site together. Kept apart from the model's, which
@@ -66,7 +67,8 @@ struct SitesView: View {
             AlertLink(alert: a) { AlertRow(alert: a, chevron: true).panel(padding: 0) }.accessibilityIdentifier("latest")
         }
         if let error = model.overviewError { Notice(icon: "wifi.exclamationmark", text: error) }
-        HStack(alignment: .top, spacing: 0) {
+        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        row {
             figure("Visitors", all.map { Format.count($0.current.visitors) }, all.flatMap { $0.current.change(.visitors, from: $0.previous) })
             figure("Revenue", all.map { Format.money(minor: Double($0.current.revenueMinor), currency: $0.currency, compact: true) }, all.flatMap { $0.current.change(.revenue, from: $0.previous) })
             figure("Online now", model.siteID == nil ? model.online.map(Format.count) : nil, nil)
