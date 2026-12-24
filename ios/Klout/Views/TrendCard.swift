@@ -34,7 +34,7 @@ struct TrendCard: View {
                 if overview.hasBefore {
                     HStack(spacing: 8) {
                         RoundedRectangle(cornerRadius: 3).fill(ColumnDrawing.ghost).frame(width: 10, height: 10)
-                        Text("Grey showing above: the period before was ahead")
+                        Text("Grey: the period before was ahead")
                     }
                     .font(.footnote).foregroundStyle(Theme.secondary)
                 }
