@@ -81,7 +81,16 @@ jobs:
             screens) TESTS=("${HALF[@]/#/-only-testing:KloutUITests/DemoTests/}") ;;
             *) TESTS=(-only-testing:KloutUITests/DemoTests "${HALF[@]/#/-skip-testing:KloutUITests/DemoTests/}") ;;
           esac
-          xcodebuild test -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" -derivedDataPath build/dd \
+          xcodebuild build-for-testing -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" -derivedDataPath build/dd -quiet
+          # A simulator that has just started keeps the machine so busy that the
+          # app stands still for a minute. Wait for that to pass, and keep a log.
+          mkdir -p build/load
+          idle() { top -l 2 -s 2 -n 0 | awk '/CPU usage/{v=$7} END{print int(v)}'; }
+          for _ in $(seq 40); do i=$(idle); echo "idle $i%"; [ "$i" -ge 70 ] && break; sleep 5; done
+          (set +e +o pipefail; while sleep 5; do
+            date +%H:%M:%S; top -l 2 -s 1 -n 6 -o cpu -stats pid,command,cpu,state | awk '/^Processes/{n++} n==2' | grep -vE '^(Shared|MemR|VM|Networks|Disks|$)'
+          done >> build/load/load.txt) &
+          xcodebuild test-without-building -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" -derivedDataPath build/dd \
             "${TESTS[@]}" -resultBundlePath build/ui.xcresult -quiet
       - name: Say what failed
         if: failure() && (startsWith(matrix.part, 'screens') || startsWith(matrix.part, 'live'))
@@ -96,4 +105,6 @@ jobs:
         if: always() && (startsWith(matrix.part, 'screens') || startsWith(matrix.part, 'live'))
         with:
           name: screenshots-${{ matrix.part }}
-          path: ios/build/screenshots
+          path: |
+            ios/build/screenshots
+            ios/build/load
