@@ -16,8 +16,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
-    timeout-minutes: 40
+    # Intel: GitHub's Apple silicon runners were too short of capacity to start.
+    runs-on: macos-15-intel
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: ios
@@ -42,6 +43,18 @@ jobs:
         run: |
           xcodebuild test -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" \
             -derivedDataPath build/dd -only-testing:KloutTests -quiet
+      - name: Build the unsigned .ipa
+        run: |
+          xcodebuild build -project Klout.xcodeproj -scheme Klout -configuration Release -sdk iphoneos \
+            -destination generic/platform=iOS -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet
+          mkdir -p build/Payload
+          cp -R build/dd/Build/Products/Release-iphoneos/Klout.app build/Payload/
+          cd build && zip -qry Klout.ipa Payload && ls -l Klout.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Klout-ipa
+          path: ios/build/Klout.ipa
       - name: Live end-to-end test
         if: contains(github.event.head_commit.message, '[live]')
         run: |
@@ -55,15 +68,3 @@ jobs:
         with:
           name: screenshots
           path: ios/build/screenshots
-      - name: Build the unsigned .ipa
-        run: |
-          xcodebuild build -project Klout.xcodeproj -scheme Klout -configuration Release -sdk iphoneos \
-            -destination generic/platform=iOS -derivedDataPath build/dd \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" -quiet
-          mkdir -p build/Payload
-          cp -R build/dd/Build/Products/Release-iphoneos/Klout.app build/Payload/
-          cd build && zip -qry Klout.ipa Payload && ls -l Klout.ipa
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Klout-ipa
-          path: ios/build/Klout.ipa
