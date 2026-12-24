@@ -81,12 +81,6 @@ jobs:
             screens) TESTS=("${HALF[@]/#/-only-testing:KloutUITests/DemoTests/}") ;;
             *) TESTS=(-only-testing:KloutUITests/DemoTests "${HALF[@]/#/-skip-testing:KloutUITests/DemoTests/}") ;;
           esac
-          # Keep a record of what the app was last doing, in case it freezes.
-          mkdir -p build/busy
-          (set +e +o pipefail; while sleep 15; do
-            for p in $(pgrep -x Klout); do sample "$p" 1 -file "build/busy/$(date +%H%M%S).txt" >/dev/null 2>&1; done
-            ls -t build/busy/*.txt 2>/dev/null | tail -n +9 | xargs rm -f
-          done) &
           xcodebuild test -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" -derivedDataPath build/dd \
             "${TESTS[@]}" -resultBundlePath build/ui.xcresult -quiet
       - name: Say what failed
@@ -102,6 +96,4 @@ jobs:
         if: always() && (startsWith(matrix.part, 'screens') || startsWith(matrix.part, 'live'))
         with:
           name: screenshots-${{ matrix.part }}
-          path: |
-            ios/build/screenshots
-            ios/build/busy
+          path: ios/build/screenshots
