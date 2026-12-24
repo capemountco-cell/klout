@@ -1,0 +1,54 @@
+#if DEBUG
+import Foundation
+
+/// Made-up figures for looking at the screens in UI tests. Not in release builds.
+enum Demo {
+    static let on = ProcessInfo.processInfo.arguments.contains("-demo")
+    static let site = Site(id: UUID(), name: "xtube.fit", domain: "xtube.fit", currency: "USD", allowedHosts: ["xtube.fit"],
+                           lastEventAt: Date(), createdAt: Date(), keys: [TrackingKey(publicKey: "rv_demo", revokedAt: nil)])
+    static let term = MentionTerm(id: UUID(), siteId: site.id, term: "xtube", lastError: nil, lastCheckedAt: Date())
+
+    private static func points(_ period: Period, back: Int) -> [DailyPoint] {
+        (0..<period.days).map { i in
+            let day = Period.utc.date(byAdding: .day, value: i - back * period.days, to: period.start())!
+            let wave = 1 + sin(Double(i + back * 5) / 2.3) * 0.45 + Double(i) / Double(period.days) * (back == 0 ? 0.9 : 0.2)
+            var p = DailyPoint(day: Period.day(day))
+            p.visitors = Int(420 * wave)
+            p.pageviews = Int(1100 * wave)
+            p.purchases = (i * 7 + back) % 5 + (i % 6 == 0 ? 4 : 0)
+            p.revenueMinor = p.purchases * 4900
+            return p
+        }
+    }
+
+    static func overview(_ period: Period) -> Overview {
+        let now = points(period, back: 0), before = points(period, back: 1)
+        return Overview(points: now, current: Summary(points: now, visitors: now.reduce(0) { $0 + $1.visitors }),
+                        previous: Summary(points: before, visitors: before.reduce(0) { $0 + $1.visitors }),
+                        totals: Totals(visitors: 9000, sessions: 11000, bouncedSessions: 5300, avgDurationSeconds: 117, pagesPerVisit: 2.4, goalCompletions: 212),
+                        breakdowns: ["utm_source": [.init(key: "google", visitors: 4210), .init(key: "x.com", visitors: 2380), .init(key: "direct", visitors: 1904), .init(key: "newsletter", visitors: 506)]],
+                        currency: "USD", mixedCurrency: false, loadedAt: Date(), before: before)
+    }
+
+    static func days(_ period: Period) -> [MentionDay] {
+        points(period, back: 0).enumerated().filter { $0.offset % 4 == 2 || $0.offset == period.days - 1 }
+            .map { MentionDay(day: $0.element.day, count: $0.offset % 7 + 1, avatars: []) }
+    }
+
+    static let posts: [Mention] = [
+        ("Ada Park", "adapark", "Been trying xtube for a week and the search is so much faster than what I used before.", 48200, 912),
+        ("Leo Marsh", "leomarsh", "Is xtube down for anyone else or is it just me?", 6120, 34),
+        ("Studio Nine", "studionine", "We moved our whole library to xtube. Thread on what broke, what didn't, and what we'd do differently next time.", 2204, 51),
+        ("Kim", "kim_builds", "xtube shipped dark mode 🎉", 310, 8),
+    ].enumerated().map { i, p in
+        Mention(id: "\(1_000_000 + i)", postedAt: Date().addingTimeInterval(Double(-i) * 4000), name: p.0, handle: p.1, avatar: nil, body: p.2,
+                likes: p.4, replies: 3, reposts: 5, views: p.3)
+    }
+
+    static let keywords = [keyword("xtube", 8, 14, true), keyword("free workout videos", 23, 21, false), keyword("xtube fit", nil, nil, false)]
+    private static func keyword(_ text: String, _ now: Int?, _ before: Int?, _ boost: Bool) -> Keyword {
+        Keyword(id: UUID(), siteId: site.id, keyword: text, domain: "xtube.fit", country: "us", language: "en", alertThreshold: 3, lastPosition: now,
+                previousPosition: before, bestPosition: now, lastUrl: nil, lastError: nil, lastCheckedAt: Date(), boostUntil: boost ? Date().addingTimeInterval(200_000) : nil)
+    }
+}
+#endif

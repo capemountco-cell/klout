@@ -85,11 +85,12 @@ struct LiveView: View {
 
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle("Latest activity").padding(.bottom, 4)
-            if l.feed.isEmpty { Text("Quiet for the last 30 minutes.").font(.callout).foregroundStyle(Theme.secondary).padding(.vertical, 8) }
-            ForEach(Array(l.feed.prefix(12).enumerated()), id: \.offset) { _, item in
+            let feed = l.feed.filter(\.isActivity)
+            if feed.isEmpty { Text("Quiet for the last 30 minutes.").font(.callout).foregroundStyle(Theme.secondary).padding(.vertical, 8) }
+            ForEach(Array(feed.prefix(12).enumerated()), id: \.offset) { _, item in
                 HStack(spacing: 14) {
                     Image(systemName: icon(item.type)).foregroundStyle(Theme.accent).frame(width: 28)
-                    Text(item.label).lineLimit(1).truncationMode(.middle).foregroundStyle(Theme.ink)
+                    Text(item.text).lineLimit(1).truncationMode(.middle).foregroundStyle(Theme.ink)
                     Spacer(minLength: 8)
                     Text(item.at, format: .dateTime.hour().minute()).font(.callout).monospacedDigit().foregroundStyle(Theme.secondary)
                 }
@@ -130,8 +131,7 @@ struct LiveView: View {
         switch type {
         case "pageview": "doc.text"
         case "error": "exclamationmark.triangle"
-        case "vital": "speedometer"
-        case "engagement": "clock"
+        case "identify": "person.crop.circle"
         default: "bolt"
         }
     }

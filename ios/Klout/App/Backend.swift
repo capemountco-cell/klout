@@ -265,11 +265,42 @@ actor Backend {
             breakdowns: Dictionary(uniqueKeysWithValues: try await [source, page, country, device, goal]),
             currency: currency,
             mixedCurrency: Set(currencies.values).count > 1,
-            loadedAt: now)
+            loadedAt: now,
+            before: split.1)
     }
 
     func live(sites: [Site]) async throws -> LiveSnapshot {
         try await rpc("klout_stats_live", ["_site_ids": sites.map(\.id.uuidString)])
+    }
+
+    // MARK: Posts on X
+
+    func mentionTerms() async throws -> [MentionTerm] {
+        try await select("klout_mention_terms", ["select": "id,site_id,term,last_error,last_checked_at", "order": "created_at.asc"])
+    }
+
+    func addMentionTerm(site: UUID, term: String) async throws -> UUID {
+        struct Row: Decodable { let id: UUID }
+        do {
+            let row: Row = try await insert("klout_mention_terms", ["site_id": site.uuidString, "term": term], returning: "id")
+            return row.id
+        } catch let e as BackendError where e.status == 409 {
+            throw BackendError(status: 409, code: e.code, message: "You're already following that phrase")
+        }
+    }
+
+    func findMentions(_ term: UUID) async throws {
+        try await function("klout-mentions", body: ["termId": term.uuidString.lowercased()])
+    }
+
+    func mentionDays(sites: [Site], period: Period) async throws -> [MentionDay] {
+        let now = Date()
+        return try await rpc("klout_mentions_daily", ["_site_ids": sites.map(\.id.uuidString), "_from": PostgresDate.string(period.start(now: now)), "_to": PostgresDate.string(now)])
+    }
+
+    /// One UTC day's posts, most seen first.
+    func mentions(sites: [Site], day: String) async throws -> [Mention] {
+        try await rpc("klout_mentions_list", ["_site_ids": sites.map(\.id.uuidString), "_day": day, "_limit": 100])
     }
 
     // MARK: Rankings

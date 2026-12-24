@@ -102,6 +102,18 @@ struct FeedItem: Codable, Hashable {
     let type: String
     let label: String
     let at: Date
+
+    /// Page-speed readings and time-on-page pings aren't things people do.
+    var isActivity: Bool { type != "vital" && type != "engagement" }
+    /// "/" means nothing to most people.
+    var text: String {
+        switch type {
+        case "pageview": label == "/" ? "Viewed the home page" : "Viewed \(label)"
+        case "error": "Error: \(label)"
+        case "identify": "A visitor signed in"
+        default: label
+        }
+    }
 }
 
 struct LiveSnapshot: Codable {

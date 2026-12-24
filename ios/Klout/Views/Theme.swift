@@ -12,6 +12,10 @@ enum Theme {
     static let raised = Color.white.opacity(0.11)
     static let hairline = Color.white.opacity(0.13)
     static let accent = Color(rgb: 0xFF6B3D)
+    /// Chart colours: people are always blue, money always orange. Checked for
+    /// colour-blind separation and contrast on the dark panels.
+    static let people = Color(rgb: 0x3D8FF0)
+    static let money = Color(rgb: 0xF0602F)
     static let positive = Color(rgb: 0x5EE0A0)
     static let negative = Color(rgb: 0xFF8585)
 
@@ -414,7 +418,7 @@ struct BarList: View {
                     .frame(minHeight: 46)
                     .background(alignment: .leading) {
                         GeometryReader { g in
-                            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.accent.opacity(0.24))
+                            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.people.opacity(0.32))
                                 .frame(width: max(12, g.size.width * CGFloat(row.value) / CGFloat(top)))
                         }
                     }

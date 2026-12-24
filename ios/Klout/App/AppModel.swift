@@ -19,6 +19,13 @@ final class AppModel {
     private(set) var overviewError: String?
     private var overviewKey = ""
 
+    /// Visitors in the last 5 minutes.
+    private(set) var online: Int?
+    private(set) var terms: [MentionTerm] = []
+    private(set) var termsLoaded = false
+    private(set) var mentionDays: [MentionDay] = []
+    private(set) var searching: Set<UUID> = []
+
     private(set) var keywords: [Keyword] = []
     private(set) var alerts: [RankAlert] = []
     private(set) var rankingsLoaded = false
@@ -61,6 +68,9 @@ final class AppModel {
     // MARK: Sites
 
     func loadSites() async {
+        #if DEBUG
+        if Demo.on { (sites, siteID, phase) = ([Demo.site], nil, .ready); return }
+        #endif
         do {
             sites = try await backend.sites()
             if let siteID, !sites.contains(where: { $0.id == siteID }) { self.siteID = nil }
@@ -96,13 +106,22 @@ final class AppModel {
     // MARK: Overview
 
     func loadOverview() async {
+        #if DEBUG
+        if Demo.on {
+            (overview, mentionDays, terms, termsLoaded, online) = (Demo.overview(period), Demo.days(period), [Demo.term], true, 12)
+            return
+        }
+        #endif
         let scope = selectedSites
         guard !scope.isEmpty else { overview = nil; return }
         let key = "overview-\(siteID?.uuidString ?? "all")-\(period.rawValue)"
         if key != overviewKey {
             overviewKey = key
             overview = DiskCache.load(key)
+            mentionDays = []
         }
+        // Extras: the figures don't wait for them, or fail with them.
+        async let extras: Void = loadMentions(key: key)
         do {
             let fresh = try await backend.overview(sites: scope, period: period, currency: currency)
             guard key == overviewKey else { return }
@@ -112,11 +131,64 @@ final class AppModel {
         } catch {
             if key == overviewKey, !Self.isCancelled(error) { overviewError = Self.text(error) }
         }
+        await extras
+    }
+
+    private func loadMentions(key: String) async {
+        let scope = selectedSites, period = period
+        async let live = try? backend.live(sites: scope)
+        async let days = try? backend.mentionDays(sites: scope, period: period)
+        async let following = try? backend.mentionTerms()
+        let (l, d, t) = await (live, days, following)
+        guard key == overviewKey else { return }
+        if let l { online = l.activeVisitors }
+        if let d { mentionDays = d }
+        if let t { terms = t; termsLoaded = true }
+    }
+
+    // MARK: Posts on X
+
+    /// Phrases for the sites on screen.
+    var visibleTerms: [MentionTerm] { terms.filter { t in selectedSites.contains { $0.id == t.siteId } } }
+
+    func posts(day: String) async throws -> [Mention] {
+        #if DEBUG
+        if Demo.on { return mentionDays.first { $0.day == day }.map { Array(Demo.posts.prefix($0.count)) } ?? [] }
+        #endif
+        return try await backend.mentions(sites: selectedSites, day: day)
+    }
+
+    func loadTerms() async {
+        #if DEBUG
+        if Demo.on { return }
+        #endif
+        if let t = try? await backend.mentionTerms() { terms = t; termsLoaded = true }
+    }
+
+    func follow(_ term: String, site: UUID) async throws {
+        let id = try await backend.addMentionTerm(site: site, term: term)
+        await loadTerms()
+        Task {
+            searching.insert(id)
+            // A failed search is saved on the phrase and shown there.
+            try? await backend.findMentions(id)
+            searching.remove(id)
+            await loadMentions(key: overviewKey)
+        }
+    }
+
+    func unfollow(_ id: UUID) async throws {
+        try await backend.delete("klout_mention_terms", id: id)
+        terms.removeAll { $0.id == id }
+        await loadMentions(key: overviewKey)
     }
 
     // MARK: Rankings
 
     func loadRankings() async {
+        #if DEBUG
+        if Demo.on { (keywords, rankingsLoaded) = (Demo.keywords, true); return }
+        #endif
         do {
             async let k = backend.keywords()
             async let a = backend.alerts()

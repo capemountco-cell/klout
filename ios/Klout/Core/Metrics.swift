@@ -97,4 +97,6 @@ struct Overview: Codable {
     /// True when some sites use another currency and are left out of revenue.
     var mixedCurrency: Bool
     var loadedAt: Date
+    /// The equally long window before, day by day.
+    var before: [DailyPoint]? = nil
 }

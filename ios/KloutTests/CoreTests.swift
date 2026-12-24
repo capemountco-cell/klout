@@ -114,4 +114,48 @@ final class CoreTests: XCTestCase {
     func testSnippetPointsAtTheCollector() {
         XCTAssertEqual(Snippet.html(key: "rv_1"), "<script defer src=\"\(Config.supabaseURL)/functions/v1/klout-collect/rv.js\" data-key=\"rv_1\"></script>")
     }
+
+    func testChartMarkersDontOverlapAndCatchNearbyTaps() {
+        let days = (1...30).map { String(format: "2026-01-%02d", $0) }
+        func day(_ n: Int, _ count: Int) -> MentionDay { MentionDay(day: days[n], count: count, avatars: []) }
+        // 30 days: a marker covers 4 days, and the busier of two neighbours stays.
+        let marks = ChartDays.markers([day(3, 1), day(5, 9), day(20, 2), day(24, 2), MentionDay(day: "2025-12-01", count: 50, avatars: [])], in: days)
+        XCTAssertEqual(marks.map(\.day), [days[5], days[20], days[24]])
+        XCTAssertEqual(ChartDays.snap(6, to: marks, in: days), 5)
+        XCTAssertEqual(ChartDays.snap(12, to: marks, in: days), 12)
+        // A week has room for every day, so taps are exact.
+        let week = Array(days.prefix(7))
+        XCTAssertEqual(ChartDays.markers((0..<7).map { day($0, 1) }, in: week).count, 7)
+        XCTAssertEqual(ChartDays.snap(3, to: [day(4, 1)], in: week), 3)
+        XCTAssertEqual(ChartDays.labels(days), [days[0], days[9], days[19], days[29]])
+        XCTAssertEqual(ChartDays.labels(["a"]), ["a"])
+        XCTAssertTrue(ChartDays.markers([], in: []).isEmpty)
+    }
+
+    func testDecodesPostsFromX() throws {
+        let json = """
+        [{"id":"2015410770834591992","posted_at":"2026-01-25T13:05:46+00:00","name":"Sweep","handle":"0xsweep","avatar":null,"body":"hi",
+          "likes":89,"replies":5,"reposts":12,"views":4500}]
+        """
+        let post = try JSONDecoder.klout.decode([Mention].self, from: Data(json.utf8))[0]
+        XCTAssertEqual(post.link.absoluteString, "https://x.com/0xsweep/status/2015410770834591992")
+    }
+
+    /// Saved by a version that didn't have the previous period's days yet.
+    func testOlderCachedFiguresStillOpen() throws {
+        let o = Overview(points: [], current: Summary(points: [], visitors: 1), previous: Summary(points: [], visitors: 0), totals: Totals(),
+                         breakdowns: [:], currency: "USD", mixedCurrency: false, loadedAt: Date())
+        let data = try JSONEncoder.klout.encode(o)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("before"))
+        XCTAssertNil(try JSONDecoder.klout.decode(Overview.self, from: data).before)
+    }
+
+    func testLiveFeedShowsOnlyWhatPeopleDo() {
+        func item(_ type: String, _ label: String) -> FeedItem { FeedItem(type: type, label: label, at: Date()) }
+        XCTAssertFalse(item("vital", "LCP").isActivity)
+        XCTAssertFalse(item("engagement", "/").isActivity)
+        XCTAssertEqual(item("pageview", "/").text, "Viewed the home page")
+        XCTAssertEqual(item("pageview", "/pricing").text, "Viewed /pricing")
+        XCTAssertEqual(item("custom", "signup").text, "signup")
+    }
 }

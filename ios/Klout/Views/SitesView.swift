@@ -67,7 +67,7 @@ struct SiteView: View {
     @State private var checking = false
     @State private var error: String?
 
-    private enum Sheet: Identifiable { case edit, goal; var id: Self { self } }
+    private enum Sheet: Identifiable { case edit, goal, follow; var id: Self { self } }
     private enum Confirm { case delete, secret }
 
     var body: some View {
@@ -79,8 +79,13 @@ struct SiteView: View {
         .detailPage(model.sites.first { $0.id == id }?.name ?? "Website")
         .toolbar { Button("Edit") { sheet = .edit }.font(.body.weight(.semibold)).frame(minWidth: 44, minHeight: 44) }
         .task { await loadGoals() }
+        .task { await model.loadTerms() }
         .sheet(item: $sheet) { which in
-            if which == .edit { AddSiteSheet(editing: model.sites.first { $0.id == id }) } else { AddGoalSheet(siteID: id) { await loadGoals() } }
+            switch which {
+            case .edit: AddSiteSheet(editing: model.sites.first { $0.id == id })
+            case .goal: AddGoalSheet(siteID: id) { await loadGoals() }
+            case .follow: FollowSheet(siteID: id)
+            }
         }
         .errorAlert($error)
     }
@@ -130,6 +135,28 @@ struct SiteView: View {
                 }
             }
             Button { sheet = .goal } label: { Label("Add a goal", systemImage: "plus") }.buttonStyle(PillButton(kind: .secondary)).padding(.top, 4)
+        }
+        .panel()
+
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle("Posts on X")
+            Text("Klout looks for these phrases every hour and puts the posts on your chart.").font(.callout).foregroundStyle(Theme.secondary)
+            ForEach(model.terms.filter { $0.siteId == id }) { t in
+                Hairline()
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(t.term).font(.body.weight(.medium)).foregroundStyle(Theme.ink)
+                        Text(model.searching.contains(t.id) ? "Searching…" : t.lastError.map { "Couldn't search: \($0)" }
+                             ?? t.lastCheckedAt.map { "Searched \($0.formatted(.relative(presentation: .named)))" } ?? "Not searched yet")
+                            .font(.callout).foregroundStyle(Theme.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    CircleButton(icon: "trash", label: "Stop following \(t.term)", tint: Theme.negative) {
+                        Task { do { try await model.unfollow(t.id) } catch { self.error = AppModel.text(error) } }
+                    }
+                }
+            }
+            Button { sheet = .follow } label: { Label("Follow a phrase", systemImage: "plus") }.buttonStyle(PillButton(kind: .secondary)).padding(.top, 4)
         }
         .panel()
 

@@ -96,6 +96,16 @@ final class LiveFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["newsletter"].waitForExistence(timeout: 10))
         shot("08-breakdown")
 
+        // Follow a phrase on X. Whether posts come back depends on the search service.
+        let follow = app.buttons["Follow a phrase on X"]
+        for _ in 0..<6 where !(follow.exists && follow.isHittable) { app.swipeDown(velocity: .slow) }
+        follow.tap()
+        XCTAssertTrue(app.textFields["phrase"].waitForExistence(timeout: 10))
+        app.buttons["xtube"].firstMatch.tap()
+        shot("08-follow")
+        app.buttons["submit"].tap()
+        XCTAssertTrue(follow.waitForNonExistence(timeout: 30), "the phrase is saved")
+
         tab("live")
         XCTAssertTrue(app.staticTexts["liveVisitors"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.staticTexts["liveVisitors"].label, "5")
@@ -140,7 +150,11 @@ final class LiveFlowTests: XCTestCase {
         XCTAssertTrue(remove.waitForExistence(timeout: 10))
         for _ in 0..<8 where !remove.isHittable { app.swipeUp() }
         remove.tap()
-        app.buttons.matching(identifier: "Delete website").allElementsBoundByIndex.last?.tap()
+        // The confirmation has a button with the same name; wait for it to appear.
+        let both = app.buttons.matching(identifier: "Delete website")
+        expectation(for: NSPredicate(format: "count > 1"), evaluatedWith: both)
+        waitForExpectations(timeout: 10)
+        both.allElementsBoundByIndex.last?.tap()
         XCTAssertTrue(app.buttons["Add your website"].waitForExistence(timeout: 30))
     }
 }

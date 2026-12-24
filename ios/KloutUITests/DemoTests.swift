@@ -1,0 +1,83 @@
+import XCTest
+
+/// Walks through the screens with a month of made-up figures, no network, and
+/// checks that everything tappable is big enough for a thumb.
+final class DemoTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchArguments = ["-demo", "-tab", "overview", "-metric", "visitors", "-period", "30"]
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: app.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func checkTargets(_ screen: String) {
+        let bars = app.navigationBars.buttons.allElementsBoundByIndex.map(\.frame)
+        for b in app.buttons.allElementsBoundByIndex where b.exists && b.isHittable && !bars.contains(b.frame) {
+            XCTAssertGreaterThanOrEqual(min(b.frame.width, b.frame.height), 44, "\(screen): “\(b.label)” is too small to tap")
+        }
+    }
+
+    func testScreens() {
+        app.launch()
+        let chart = app.descendants(matching: .any)["chart"].firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 30))
+        shot("demo-01-overview")
+        checkTargets("Overview")
+
+        let day = app.descendants(matching: .any)["pickedDay"].firstMatch
+        for _ in 0..<4 where !(day.exists && day.isHittable) { app.swipeUp(velocity: .slow) }
+        let today = day.label
+        app.buttons["Previous day"].tap()
+        XCTAssertNotEqual(day.label, today, "the arrows move a day")
+        let yesterday = day.label
+        chart.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
+        XCTAssertNotEqual(day.label, yesterday, "a tap on the chart picks a day")
+        XCTAssertNotEqual(day.label, today)
+        shot("demo-02-day")
+        checkTargets("Day")
+
+        // Back to today, which has posts.
+        for _ in 0..<40 where app.buttons["Next day"].isEnabled { app.buttons["Next day"].tap() }
+        XCTAssertEqual(day.label, today)
+        let post = app.descendants(matching: .any)["post"].firstMatch
+        XCTAssertTrue(post.waitForExistence(timeout: 10))
+        app.swipeUp()
+        shot("demo-03-posts")
+        checkTargets("Posts")
+
+        app.buttons["tab-rankings"].tap()
+        XCTAssertTrue(app.buttons["keywordRow"].firstMatch.waitForExistence(timeout: 10))
+        shot("demo-04-rankings")
+        checkTargets("Rankings")
+        app.buttons["tab-sites"].tap()
+        XCTAssertTrue(app.buttons["siteRow"].firstMatch.waitForExistence(timeout: 10))
+        shot("demo-05-sites")
+        checkTargets("Sites")
+        app.buttons["tab-settings"].tap()
+        shot("demo-06-settings")
+        checkTargets("Settings")
+    }
+
+    func testOtherNumbers() {
+        app.launchArguments = ["-demo", "-tab", "overview", "-metric", "revenue", "-period", "7"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["chart"].firstMatch.waitForExistence(timeout: 30))
+        shot("demo-07-revenue-week")
+    }
+
+    func testLargeText() {
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["chart"].firstMatch.waitForExistence(timeout: 30))
+        shot("demo-08-large-text")
+        checkTargets("Large text")
+    }
+}
