@@ -95,7 +95,7 @@ private extension Overview {
 }
 
 /// What both plots share: the time axis, the side labels' width, the gestures.
-private struct PlotFrame: ViewModifier {
+struct PlotFrame: ViewModifier {
     let days: [String]
     let top: Double
     let ticks: Int

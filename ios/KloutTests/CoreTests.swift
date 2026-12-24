@@ -185,4 +185,64 @@ final class CoreTests: XCTestCase {
         XCTAssertNotEqual(curve[2].control2.y, points[3].y, "nearly equal days don't make a flat step")
         XCTAssertTrue(Curve.segments([CGPoint(x: 0, y: 0)], floor: 0).isEmpty)
     }
+
+    // MARK: Insights
+
+    private func insightDays(_ visitors: [Int], week: [Int]? = nil, revenue: [Int]? = nil) -> SiteInsightDays {
+        let start = Period.date("2026-01-01")!
+        return SiteInsightDays(siteId: UUID(), days: visitors.indices.map { i in
+            InsightDay(day: Period.day(start.addingTimeInterval(Double(i) * 86400)), visitors: visitors[i], week: week?[i] ?? 0, revenueMinor: revenue?[i] ?? 0)
+        })
+    }
+
+    private let calm = [100, 108, 95, 103, 99, 92, 105, 98, 110, 101, 96, 104, 99, 107, 94, 102, 100, 97, 106, 103]
+
+    func testASpikeIsFoundOnceAndExplained() {
+        let site = insightDays(calm + [400, 410, 100])
+        let found = Insights.find([site], today: "2026-02-28")
+        XCTAssertEqual(found.map(\.title), ["Daily visitors spiked"])
+        XCTAssertEqual(found.first?.day, "2026-01-21")
+        XCTAssertEqual(found.first?.points.count, 14)
+        XCTAssertEqual(found.first?.points.last?.actual, 400)
+        XCTAssertTrue(found.first?.explanation(currency: "USD").hasSuffix("You got 400, above that range.") == true)
+    }
+
+    func testOrdinaryDaysStayQuiet() {
+        XCTAssertTrue(Insights.find([insightDays(calm)], today: "2026-01-20").isEmpty)
+        XCTAssertTrue(Insights.find([insightDays([3, 1, 4, 2, 5, 3, 2, 6, 1, 4, 7, 2])], today: "").isEmpty, "tiny numbers are noise")
+        let weekends = (0..<56).map { $0 % 7 < 5 ? 200 + $0 % 3 * 9 : 90 + $0 % 2 * 6 }
+        XCTAssertTrue(Insights.find([insightDays(weekends)], today: "").isEmpty, "quiet weekends are normal")
+    }
+
+    func testAnUnfinishedDayIsNeverADrop() {
+        let site = insightDays(calm + [4])
+        XCTAssertTrue(Insights.find([site], today: "2026-01-21").isEmpty)
+        XCTAssertEqual(Insights.find([site], today: "2026-01-22").map(\.title), ["Daily visitors dropped"])
+    }
+
+    func testWeeklyVisitorsAndRevenue() {
+        let week = (0..<20).map { 500 + $0 % 3 * 4 }
+        let slow = insightDays(calm, week: week.dropLast() + [900])
+        XCTAssertEqual(Insights.find([slow], today: "").map(\.measure), [.week])
+        let both = insightDays(calm + [400], week: week + [900])
+        XCTAssertEqual(Insights.find([both], today: "").map(\.measure), [.visitors], "one event, said once")
+        let sales = insightDays(calm + [101], revenue: calm.map { $0 * 100 } + [90_000])
+        XCTAssertEqual(Insights.find([sales], today: "").map(\.measure), [.revenue])
+        let rare = insightDays(calm + [101], revenue: calm.map { _ in 0 } + [90_000])
+        XCTAssertTrue(Insights.find([rare], today: "").isEmpty, "a first sale isn't a trend")
+    }
+
+    func testInsightsWaitForAWeekOfVisits() {
+        XCTAssertEqual(Insights.daysToGo([]), 8)
+        XCTAssertEqual(Insights.daysToGo([insightDays([1, 2, 3])]), 5)
+        XCTAssertEqual(Insights.daysToGo([insightDays(calm)]), 0)
+        XCTAssertTrue(Insights.find([insightDays([1, 2, 900])], today: "").isEmpty)
+    }
+
+    func testOnlySegmentsThatExplainTheChangeAreShown() {
+        let insight = Insights.find([insightDays(calm + [400])], today: "")[0]
+        let all = [InsightSegment(dimension: "utm_source", key: "google", value: 330, usual: 40), InsightSegment(dimension: "country", key: "US", value: 30, usual: 20),
+                   InsightSegment(dimension: "device", key: "(unknown)", value: 300, usual: 0)]
+        XCTAssertEqual(Insights.segments(all, of: insight).map(\.key), ["google"])
+    }
 }

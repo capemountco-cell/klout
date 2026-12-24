@@ -231,6 +231,15 @@ actor Backend {
 
     // MARK: Figures
 
+    /// Three months of days per site, which the insights are worked out from.
+    func insightDays(sites: [Site]) async throws -> [SiteInsightDays] {
+        try await rpc("klout_insight_series", ["_site_ids": sites.map(\.id.uuidString), "_days": 90])
+    }
+
+    func segments(of i: Insight) async throws -> [InsightSegment] {
+        try await rpc("klout_insight_segments", ["_site_id": i.siteId.uuidString, "_day": i.day, "_span": i.measure.span, "_money": i.measure == .revenue, "_up": i.up])
+    }
+
     func overview(sites: [Site], period: Period, currency: String) async throws -> Overview {
         let now = Date()
         let ids = sites.map(\.id.uuidString)

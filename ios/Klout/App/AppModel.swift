@@ -30,6 +30,10 @@ final class AppModel {
     private(set) var termsLoaded = false
     private(set) var mentionDays: [MentionDay] = []
     private(set) var searching: Set<UUID> = []
+    /// nil until the first answer.
+    private(set) var insightDays: [SiteInsightDays]?
+    private(set) var insights: [Insight] = []
+    private(set) var seenInsights = Set(UserDefaults.standard.stringArray(forKey: "seenInsights") ?? [])
 
     private(set) var keywords: [Keyword] = []
     private(set) var alerts: [RankAlert] = []
@@ -116,6 +120,7 @@ final class AppModel {
         #if DEBUG
         if Demo.on {
             (overview, mentionDays, terms, termsLoaded, online) = (Demo.overview(period, all: selectedSites.count > 1), Demo.days(period), [Demo.term], true, 12)
+            setInsights(Demo.insightDays(selectedSites))
             return
         }
         #endif
@@ -127,6 +132,7 @@ final class AppModel {
             overview = DiskCache.load(key)
             mentionDays = []
         }
+        if insightScope != siteID { (insightScope, insightDays, insights) = (siteID, nil, []) }
         // Extras: the figures don't wait for them, or fail with them.
         async let extras: Void = loadMentions(key: key)
         do {
@@ -141,13 +147,38 @@ final class AppModel {
         await extras
     }
 
+    // MARK: Insights
+
+    private var insightScope: UUID?
+
+    private func setInsights(_ days: [SiteInsightDays]) {
+        insightDays = days
+        insights = Insights.find(days, today: Period.day(Date()))
+    }
+
+    func siteName(_ id: UUID) -> String { sites.first { $0.id == id }?.name ?? "" }
+
+    func markSeen(_ insight: Insight) {
+        guard seenInsights.insert(insight.id).inserted else { return }
+        UserDefaults.standard.set(Array(seenInsights), forKey: "seenInsights")
+    }
+
+    func segments(of insight: Insight) async throws -> [InsightSegment] {
+        #if DEBUG
+        if Demo.on { return Demo.segments }
+        #endif
+        return try await backend.segments(of: insight)
+    }
+
     private func loadMentions(key: String) async {
         let scope = selectedSites, period = period
         async let live = try? backend.live(sites: scope)
         async let days = try? backend.mentionDays(sites: scope, period: period)
         async let following = try? backend.mentionTerms()
-        let (l, d, t) = await (live, days, following)
+        async let history = try? backend.insightDays(sites: scope)
+        let (l, d, t, h) = await (live, days, following, history)
         guard key == overviewKey else { return }
+        if let h { setInsights(h) }
         if let l { online = l.activeVisitors }
         if let d { mentionDays = d }
         if let t { terms = t; termsLoaded = true }

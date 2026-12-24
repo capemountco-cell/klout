@@ -83,6 +83,31 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 10))
     }
 
+    func testInsights() {
+        app.launch()
+        let card = app.buttons["insight"].firstMatch
+        XCTAssertTrue(app.descendants(matching: .any)["chart"].firstMatch.waitForExistence(timeout: 30))
+        for _ in 0..<8 where !(card.exists && card.isHittable) { app.swipeUp(velocity: .slow) }
+        app.swipeUp(velocity: .slow)
+        shot("demo-11-insights")
+        checkTargets("Insights")
+        let all = app.buttons["allInsights"]
+        XCTAssertTrue(all.isHittable)
+        all.tap()
+        XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons.matching(identifier: "insight").count, 3)
+        shot("demo-12-all-insights")
+        checkTargets("All insights")
+        card.tap()
+        XCTAssertTrue(app.navigationBars["Insight"].waitForExistence(timeout: 10))
+        shot("demo-13-insight")
+        let driver = app.descendants(matching: .any)["driver"].firstMatch
+        XCTAssertTrue(driver.waitForExistence(timeout: 10))
+        app.swipeUp()
+        shot("demo-14-drivers")
+        checkTargets("Insight")
+    }
+
     func testOtherNumbers() {
         app.launchArguments = ["-demo", "-tab", "overview", "-metric", "revenue", "-period", "7"]
         app.launch()

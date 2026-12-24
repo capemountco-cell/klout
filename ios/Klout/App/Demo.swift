@@ -40,6 +40,19 @@ enum Demo {
                                                        before: Dictionary(uniqueKeysWithValues: sites.enumerated().map { ($1.id, 7000 + $0 * 100) })) : nil)
     }
 
+    /// Forty ordinary days with a spike, a quiet day and a big sale among them.
+    static func insightDays(_ sites: [Site]) -> [SiteInsightDays] {
+        let today = Period.utc.startOfDay(for: Date())
+        return sites.prefix(1).map { site in
+            SiteInsightDays(siteId: site.id, days: (0..<40).map { i in
+                let visitors = i == 38 ? 1180 : i == 24 ? 90 : 420 + i * 6 + i * 37 % 60
+                return InsightDay(day: Period.day(Period.utc.date(byAdding: .day, value: i - 39, to: today)!), visitors: visitors,
+                                  week: 2100 + i * 30, revenueMinor: i == 31 ? 412_000 : 49_000 + i * 53 % 9 * 4900)
+            })
+        }
+    }
+    static let segments = [InsightSegment(dimension: "utm_source", key: "google", value: 742, usual: 214), InsightSegment(dimension: "country", key: "US", value: 610, usual: 180)]
+
     static func days(_ period: Period) -> [MentionDay] {
         points(period, back: 0).enumerated().filter { $0.offset % 4 == 2 || $0.offset == period.days - 1 }
             .map { MentionDay(day: $0.element.day, count: $0.offset % 7 + 1, avatars: []) }

@@ -32,6 +32,8 @@ next to other apps that share that project.
 
 - `0009_klout_site_visitors.sql`: visitors per site, for the cards on the overview.
 
+- `0010_klout_insights.sql`: daily history and the causes behind the insights.
+
 All of it is already applied and deployed. The SQL lives outside
 `supabase/migrations` so Lovable never tries to run it against a Cloud database.
 

@@ -102,6 +102,8 @@ struct OverviewView: View {
         TrendCard(overview: o, metric: metric, mentions: model.mentionDays)
             .id("\(model.siteID?.uuidString ?? "all")-\(o.points.first?.day ?? "")-\(o.points.count)")
 
+        InsightsSection()
+
         if model.termsLoaded { follow }
 
         SectionTitle("Where visitors come from and go").padding(.top, 16)
