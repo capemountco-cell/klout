@@ -7,19 +7,30 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Toggle("Ranking changes", isOn: $notify)
-                } header: { Text("Notifications") } footer: {
-                    Text("Klout checks Google once a day, or every 3 hours for keywords you switch to that. iOS decides when the app may look for news in the background, so alerts can arrive a few hours later.")
+            Screen(refresh: {}) {
+                EmptyView()
+            } content: {
+                ScreenTitle(eyebrow: "Settings", first: "Stay in the loop. ", second: "Or don't.")
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle(isOn: $notify) {
+                        Text("Ranking changes").font(.title3.weight(.semibold)).foregroundStyle(Theme.ink)
+                    }
+                    .toggleStyle(RowToggle())
+                    .accessibilityIdentifier("notify")
+                    Text("A notification when your Google position moves. iOS decides when the app may look for news in the background, so it can arrive a few hours later.")
+                        .font(.callout).foregroundStyle(Theme.secondary)
                 }
-                Section("About") {
-                    LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
+                .panel()
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionTitle("Your data")
+                    Text("There's no account or password. Your workspace belongs to this iPhone, so it can't be opened on another device or recovered if the phone is lost or erased.")
+                        .font(.callout).foregroundStyle(Theme.secondary)
                 }
+                .panel()
+                LabeledRow(label: "Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")
+                    .padding(.horizontal, 20)
+                    .panel(padding: 0)
             }
-            .scrollContentBackground(.hidden)
-            .background(Theme.background)
-            .navigationTitle("Settings")
             .onChange(of: notify) { _, on in
                 guard on != RankNotifier.isEnabled else { return }
                 if on {

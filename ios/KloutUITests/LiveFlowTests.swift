@@ -1,7 +1,7 @@
 import XCTest
 
 /// Walks through the real app against the real backend: no account, add a site,
-/// receive a visit and a sale, track a keyword, save a handle, reopen it.
+/// receive a visit and a sale, track a keyword, relaunch, delete the site.
 /// Creates throwaway data, so CI only runs it when asked (see ios.yml).
 final class LiveFlowTests: XCTestCase {
     private let collector = "https://qxicmbqqyedtggaowvrr.supabase.co/functions/v1/klout-collect"
@@ -34,30 +34,32 @@ final class LiveFlowTests: XCTestCase {
     func testWholeFlow() throws {
         let app = XCUIApplication()
         app.launch()
-        let tabs = app.tabBars.buttons
-        XCTAssertTrue(tabs["Overview"].waitForExistence(timeout: 60), "opens without an account")
-        shot("01-first-launch")
+        func tab(_ name: String) { app.buttons["tab-\(name)"].tap() }
+        /// Scrolls until it can be tapped clear of the bar at the bottom.
+        func reach(_ e: XCUIElement, up: Bool = true) {
+            for _ in 0..<8 where !(e.exists && e.isHittable && e.frame.midY < app.frame.height * 0.8) { up ? app.swipeUp(velocity: .slow) : app.swipeDown(velocity: .slow) }
+        }
+        XCTAssertTrue(app.buttons["Add your website"].waitForExistence(timeout: 60), "opens without an account")
+        shot("01-welcome")
 
-        app.buttons["Add a website"].firstMatch.tap()
+        app.buttons["Add your website"].tap()
         let domain = app.textFields["domain"]
         XCTAssertTrue(domain.waitForExistence(timeout: 10))
         domain.tap()
         domain.typeText("xtube.fit")
-        app.textFields["siteName"].tap()
-        app.textFields["siteName"].typeText("xtube.fit")
-        app.buttons["Save"].tap()
-        let row = app.staticTexts["xtube.fit"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 30))
-        row.tap()
+        shot("02-add-site")
+        app.buttons["submit"].tap()
 
+        // Lands on the new site's snippet.
         let code = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'data-key='")).firstMatch
         XCTAssertTrue(code.waitForExistence(timeout: 15))
         let key = try XCTUnwrap(code.label.components(separatedBy: "data-key=\"").last?.components(separatedBy: "\"").first)
-        shot("02-site")
+        shot("03-site")
 
-        app.swipeUp()
         let create = app.buttons["Create a new secret"]
         XCTAssertTrue(create.waitForExistence(timeout: 5))
+        reach(create)
+        shot("04-site-more")
         create.tap()
         app.buttons["Create secret"].firstMatch.tap()
         let secretText = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'rvs_'")).firstMatch
@@ -76,59 +78,69 @@ final class LiveFlowTests: XCTestCase {
         XCTAssertEqual(try post("revenue", ["key": key, "orderId": "1", "amountMinor": 4900, "currency": "USD", "anonId": "visitor-1"],
                                 ["x-revenue-secret": secret, "Content-Type": "application/json"]), 200)
 
-        tabs["Overview"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["tab-sites"].waitForExistence(timeout: 10))
+        shot("05-sites")
+        tab("overview")
         let revenue = app.buttons["metric-revenue"]
         XCTAssertTrue(revenue.waitForExistence(timeout: 20))
         app.swipeDown()
         expectation(for: NSPredicate(format: "label CONTAINS '49.00'"), evaluatedWith: revenue)
         waitForExpectations(timeout: 30)
         XCTAssertTrue(app.buttons["metric-visitors"].label.contains("5"))
-        shot("03-overview")
+        shot("06-overview")
+        reach(app.buttons["metric-visitors"])
         app.buttons["metric-visitors"].tap()
+        shot("07-overview-visitors")
         app.swipeUp()
         XCTAssertTrue(app.staticTexts["newsletter"].waitForExistence(timeout: 10))
-        shot("04-breakdown")
+        shot("08-breakdown")
 
-        tabs["Live"].tap()
+        tab("live")
         XCTAssertTrue(app.staticTexts["liveVisitors"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.staticTexts["liveVisitors"].label, "5")
-        shot("05-live")
+        shot("09-live")
 
-        tabs["Rankings"].tap()
+        tab("rankings")
+        XCTAssertTrue(app.buttons["Add a keyword"].waitForExistence(timeout: 20))
         app.buttons["Add a keyword"].tap()
         let keyword = app.textFields["keyword"]
         XCTAssertTrue(keyword.waitForExistence(timeout: 10))
         keyword.tap()
         keyword.typeText("xtube")
-        shot("06-add-keyword")
-        app.buttons["Add"].tap()
-        let ranked = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", ".*(#[0-9]+|100\\+).*")).firstMatch
-        let rankedRow = app.buttons.matching(NSPredicate(format: "label MATCHES %@", ".*(#[0-9]+|100\\+).*")).firstMatch
-        XCTAssertTrue(ranked.waitForExistence(timeout: 45) || rankedRow.exists, "Google position arrives")
-        shot("07-rankings")
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'xtube'")).firstMatch.tap()
+        shot("10-add-keyword")
+        app.buttons["submit"].tap()
+        let row = app.buttons["keywordRow"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        expectation(for: NSPredicate(format: "label MATCHES %@", ".*(#[0-9]+|100\\+).*"), evaluatedWith: row)
+        waitForExpectations(timeout: 60)
+        shot("11-rankings")
+        row.tap()
         XCTAssertTrue(app.staticTexts["History"].waitForExistence(timeout: 15))
-        let boost = app.switches["boost"].firstMatch
-        for _ in 0..<3 where !boost.isHittable { app.swipeUp() }
-        boost.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        app.switches["boost"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Until '")).firstMatch.waitForExistence(timeout: 20), "3-hour checks turn on")
-        shot("08-keyword")
+        shot("12-keyword")
 
-        tabs["Settings"].tap()
-        XCTAssertTrue(app.switches["Ranking changes"].firstMatch.waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["tab-settings"].waitForExistence(timeout: 10))
+        tab("settings")
+        XCTAssertTrue(app.switches["notify"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'PIN'")).count, 0, "nothing asks for a PIN")
-        shot("09-settings")
+        shot("13-settings")
 
         // A relaunch must come back to the same workspace.
         app.terminate()
         app.launch()
-        tabs["Sites"].tap()
-        XCTAssertTrue(app.staticTexts["xtube.fit"].firstMatch.waitForExistence(timeout: 30))
-        app.staticTexts["xtube.fit"].firstMatch.tap()
-        app.swipeUp()
-        app.swipeUp()
-        app.buttons["Delete website"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["tab-sites"].waitForExistence(timeout: 30))
+        tab("sites")
+        XCTAssertTrue(app.buttons["siteRow"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["siteRow"].firstMatch.label.contains("xtube.fit"))
+        app.buttons["siteRow"].firstMatch.tap()
+        let remove = app.buttons["Delete website"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        for _ in 0..<8 where !remove.isHittable { app.swipeUp() }
+        remove.tap()
         app.buttons.matching(identifier: "Delete website").allElementsBoundByIndex.last?.tap()
-        XCTAssertTrue(app.staticTexts["No websites yet"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Add your website"].waitForExistence(timeout: 30))
     }
 }

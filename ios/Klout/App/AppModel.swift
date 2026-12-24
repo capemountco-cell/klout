@@ -12,6 +12,9 @@ final class AppModel {
     var siteID: UUID? { didSet { UserDefaults.standard.set(siteID?.uuidString, forKey: "site") } }
     var period: Period { didSet { UserDefaults.standard.set(period.rawValue, forKey: "period") } }
 
+    /// Set after adding a site, so the Sites tab opens it.
+    var openSite: UUID?
+
     private(set) var overview: Overview?
     private(set) var overviewError: String?
     private var overviewKey = ""

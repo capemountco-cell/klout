@@ -13,115 +13,84 @@ struct OverviewView: View {
     var body: some View {
         @Bindable var model = model
         NavigationStack {
-            Group {
-                if model.sites.isEmpty {
-                    NoSitesView(title: "Add your first website", detail: "Paste one line into your site and visitors, sources and revenue show up here.")
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            Picker("Period", selection: $model.period) {
-                                ForEach(Period.allCases) { Text($0.label).tag($0) }
-                            }
-                            .pickerStyle(.segmented)
-                            if let error = model.overviewError { Notice(icon: "wifi.exclamationmark", text: error) }
-                            if let o = model.overview {
-                                content(o)
-                            } else if model.overviewError == nil {
-                                ProgressView().frame(maxWidth: .infinity, minHeight: 300)
-                            }
-                        }
-                        .padding(16)
-                    }
-                    .refreshable { await model.loadSites(); await model.loadOverview() }
+            Screen(refresh: { await model.loadSites(); await model.loadOverview() }) {
+                ScopeMenu()
+            } content: {
+                Chips(options: Period.allCases.map { ($0, $0.label) }, selection: $model.period)
+                if let error = model.overviewError { Notice(icon: "wifi.exclamationmark", text: error) }
+                if let o = model.overview {
+                    content(o)
+                } else if model.overviewError == nil {
+                    ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, minHeight: 320)
                 }
             }
-            .background(Theme.background)
-            .navigationTitle("Overview")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { ScopeMenu() } }
             .task(id: Scope(site: model.siteID, period: model.period, count: model.sites.count)) { await model.loadOverview() }
         }
     }
 
     @ViewBuilder private func content(_ o: Overview) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 2), spacing: 1) {
-            ForEach(Metric.allCases) { m in cell(m, o) }
-        }
-        .background(Theme.hairline)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
-
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(metric.label)
-            TrendChart(points: o.points, metric: metric, currency: o.currency)
-        }
-        .card()
-
-        HStack(alignment: .top) {
-            fact("Bounce rate", Format.percent(o.totals.sessions > 0 ? Double(o.totals.bouncedSessions) / Double(o.totals.sessions) : 0))
-            fact("Avg. visit", Format.duration(o.totals.avgDurationSeconds))
-            fact("Orders", Format.count(o.current.purchases))
-            fact("Goals", Format.count(o.totals.goalCompletions))
-        }
-        .card()
-
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Menu {
-                    Picker("Breakdown", selection: $dimensionID) {
-                        ForEach(Dimension.allCases) { Text($0.title).tag($0.rawValue) }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(dimension.title).font(.headline)
-                        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
-                    }
-                    .frame(minHeight: 44)
-                }
-                Spacer()
-                Text("Visitors").font(.subheadline).foregroundStyle(Theme.secondary)
+        let change = o.current.change(metric, from: o.previous)
+        VStack(alignment: .leading, spacing: 6) {
+            Eyebrow(metric.label)
+            Text(metric.format(o.current.value(metric), currency: o.currency, compact: false))
+                .font(.system(size: 60, weight: .semibold)).tracking(-1.5).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.5).foregroundStyle(Theme.ink)
+                .contentTransition(.numericText())
+            if let change {
+                Text("\(Text(Format.change(change)).foregroundStyle(Theme.ink).fontWeight(.semibold)) vs. the period before")
+                    .font(.callout).monospacedDigit().foregroundStyle(Theme.secondary)
             }
-            BarList(rows: (o.breakdowns[dimension.rawValue] ?? []).map { .init(id: $0.key, label: dimension.label(for: $0.key), value: $0.visitors) },
-                    empty: dimension == .goal ? "No goals reached yet. Add goals from a site's page." : "No visits in this period.")
         }
-        .card()
+        .padding(.top, 12)
+        .accessibilityElement(children: .combine)
+
+        TrendChart(points: o.points, metric: metric, currency: o.currency).panel()
+
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
+            ForEach(Metric.allCases) { m in tile(m, o) }
+        }
+        .sensoryFeedback(.selection, trigger: metricID)
+
+        SectionTitle("Where visitors come from and go").padding(.top, 16)
+        Chips(options: Dimension.allCases.map { ($0.rawValue, $0.title) }, selection: $dimensionID, scrolls: true)
+        BarList(rows: (o.breakdowns[dimension.rawValue] ?? []).map { .init(id: $0.key, label: dimension.label(for: $0.key), value: $0.visitors) },
+                empty: dimension == .goal ? "No goals reached yet. Add goals from a site's page." : "No visits in this period.")
+            .panel(padding: 14)
+
+        SectionTitle("Each visit").padding(.top, 16)
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
+            Fact(label: "Bounce rate", value: Format.percent(o.totals.sessions > 0 ? Double(o.totals.bouncedSessions) / Double(o.totals.sessions) : 0))
+            Fact(label: "Average visit", value: Format.duration(o.totals.avgDurationSeconds))
+            Fact(label: "Orders", value: Format.count(o.current.purchases))
+            Fact(label: "Goals reached", value: Format.count(o.totals.goalCompletions))
+        }
 
         if o.mixedCurrency {
             Text("Revenue covers only your \(o.currency) sites. Pick one site to see another currency.")
-                .font(.footnote).foregroundStyle(Theme.secondary)
+                .font(.subheadline).foregroundStyle(Theme.secondary)
         }
     }
 
-    private func cell(_ m: Metric, _ o: Overview) -> some View {
-        let selected = m == metric
-        let change = o.current.change(m, from: o.previous)
-        return Button { metricID = m.rawValue } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(m.label).font(.footnote.weight(.medium)).foregroundStyle(selected ? Theme.ink : Theme.secondary)
+    /// Tapping a tile puts that number on top and in the chart.
+    private func tile(_ m: Metric, _ o: Overview) -> some View {
+        let on = m == metric
+        return Button { withAnimation(.snappy) { metricID = m.rawValue } } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(m.label).font(.subheadline.weight(.medium)).foregroundStyle(on ? Color.black.opacity(0.65) : Theme.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 Text(m.format(o.current.value(m), currency: o.currency, compact: true))
-                    .font(.title2.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                    .foregroundStyle(Theme.ink)
-                Text(change.map { "\(Format.change($0)) vs. prior" } ?? " ")
-                    .font(.caption).monospacedDigit().foregroundStyle(Theme.secondary)
+                    .font(.title.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                    .foregroundStyle(on ? Color.black : Theme.ink)
             }
-            .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
-            .padding(.horizontal, 16)
-            .background(selected ? Theme.card : Theme.fill)
-            .overlay(alignment: .top) { if selected { Rectangle().fill(Theme.accent).frame(height: 2) } }
+            .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
+            .padding(.horizontal, 18)
+            .background(on ? Color.white : Theme.panel, in: RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+            .overlay { if !on { RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1) } }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableCard())
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("metric-\(m.rawValue)")
-    }
-
-    private func fact(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.headline).monospacedDigit().foregroundStyle(Theme.ink).lineLimit(1).minimumScaleFactor(0.7)
-            Text(label).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1).minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -154,27 +123,27 @@ struct TrendChart: View {
         let items = items
         let picked = selected.flatMap { s in items.min { abs($0.date.timeIntervalSince(s)) < abs($1.date.timeIntervalSince(s)) } }
         VStack(alignment: .leading, spacing: 8) {
-            Text(picked.map { "\($0.date.formatted(Self.utcDay)): \(metric.format($0.value, currency: currency))" } ?? "By day")
+            Text(picked.map { "\($0.date.formatted(Self.utcDay)): \(metric.format($0.value, currency: currency))" } ?? "By day. Touch the chart to read one.")
                 .font(.subheadline).monospacedDigit().foregroundStyle(Theme.secondary)
             Chart {
                 ForEach(items) { i in
                     AreaMark(x: .value("Day", i.date), y: .value(metric.label, i.value / scale))
-                        .foregroundStyle(Theme.accent.opacity(0.1))
+                        .foregroundStyle(LinearGradient(colors: [Theme.accent.opacity(0.4), Theme.accent.opacity(0)], startPoint: .top, endPoint: .bottom))
                     LineMark(x: .value("Day", i.date), y: .value(metric.label, i.value / scale))
                         .foregroundStyle(Theme.accent)
-                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                        .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
                 }
                 if let picked {
-                    RuleMark(x: .value("Day", picked.date)).foregroundStyle(Theme.hairline).lineStyle(StrokeStyle(lineWidth: 1))
+                    RuleMark(x: .value("Day", picked.date)).foregroundStyle(Color.white.opacity(0.5)).lineStyle(StrokeStyle(lineWidth: 1))
                     PointMark(x: .value("Day", picked.date), y: .value(metric.label, picked.value / scale))
-                        .foregroundStyle(Theme.accent).symbolSize(70)
+                        .foregroundStyle(Theme.accent).symbolSize(120)
                 }
             }
             .chartYScale(domain: 0...max((items.map(\.value).max() ?? 0) / scale * 1.1, metric == .conversion ? 5 : 1))
             .chartXSelection(value: $selected)
             .chartXAxis {
                 AxisMarks(preset: .aligned, values: .automatic(desiredCount: 4)) { _ in
-                    AxisValueLabel(format: Self.utcDay).foregroundStyle(Theme.secondary)
+                    AxisValueLabel(format: Self.utcDay).font(.footnote).foregroundStyle(Theme.secondary)
                 }
             }
             .chartYAxis {
@@ -182,12 +151,12 @@ struct TrendChart: View {
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(Theme.hairline)
                     AxisValueLabel {
                         if let n = v.as(Double.self) {
-                            Text(n.formatted(.number.notation(.compactName)) + (metric == .conversion ? "%" : "")).foregroundStyle(Theme.secondary)
+                            Text(n.formatted(.number.notation(.compactName)) + (metric == .conversion ? "%" : "")).font(.footnote).foregroundStyle(Theme.secondary)
                         }
                     }
                 }
             }
-            .frame(height: 210)
+            .frame(height: 230)
         }
     }
 }

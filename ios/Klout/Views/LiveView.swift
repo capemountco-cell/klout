@@ -6,28 +6,21 @@ struct LiveView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var live: LiveSnapshot?
     @State private var error: String?
+    @State private var beats = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Key: Equatable { let site: UUID?; let active: Bool; let count: Int }
 
     var body: some View {
         NavigationStack {
-            Group {
-                if model.sites.isEmpty {
-                    NoSitesView(title: "Nothing live yet", detail: "Add a website to watch visitors arrive in real time.")
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            if let error { Notice(icon: "wifi.exclamationmark", text: error) }
-                            if let live { content(live) } else if error == nil { ProgressView().frame(maxWidth: .infinity, minHeight: 300) }
-                        }
-                        .padding(16)
-                    }
-                    .refreshable { await load() }
+            Screen(refresh: { await load() }) {
+                ScopeMenu()
+            } content: {
+                if let error { Notice(icon: "wifi.exclamationmark", text: error) }
+                if let live { content(live) } else if error == nil {
+                    ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, minHeight: 320)
                 }
             }
-            .background(Theme.background)
-            .navigationTitle("Live")
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { ScopeMenu() } }
             .task(id: Key(site: model.siteID, active: scenePhase == .active, count: model.sites.count)) {
                 guard scenePhase == .active else { return }
                 while !Task.isCancelled {
@@ -43,7 +36,8 @@ struct LiveView: View {
         do {
             let fresh = try await Backend.shared.live(sites: model.selectedSites)
             guard !Task.isCancelled else { return }
-            live = fresh
+            withAnimation { live = fresh }
+            beats += 1
             error = nil
         } catch {
             if !Task.isCancelled { self.error = AppModel.text(error) }
@@ -51,62 +45,76 @@ struct LiveView: View {
     }
 
     @ViewBuilder private func content(_ l: LiveSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Circle().fill(l.activeVisitors > 0 ? Theme.accent : Theme.hairline).frame(width: 10, height: 10)
-                Text("Right now").font(.subheadline.weight(.medium)).foregroundStyle(Theme.secondary)
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                ZStack {
+                    // One ping each time fresh numbers arrive.
+                    Circle().stroke(Theme.accent, lineWidth: 2)
+                        .phaseAnimator([0, 1, 2], trigger: beats) { ring, phase in
+                            ring.scaleEffect(phase == 2 && !reduceMotion ? 2.4 : 1).opacity(phase == 1 && !reduceMotion ? 0.8 : 0)
+                        } animation: { $0 == 2 ? .easeOut(duration: 1) : .linear(duration: 0.05) }
+                    Circle().fill(l.activeVisitors > 0 ? Theme.accent : Color.white.opacity(0.35))
+                }
+                .frame(width: 12, height: 12)
+                Eyebrow("Right now")
             }
             Text(Format.count(l.activeVisitors))
-                .font(.system(size: 56, weight: .semibold)).monospacedDigit().foregroundStyle(Theme.ink)
+                .font(.system(size: 120, weight: .semibold)).tracking(-4).monospacedDigit().foregroundStyle(Theme.ink)
+                .lineLimit(1).minimumScaleFactor(0.4)
                 .contentTransition(.numericText())
                 .accessibilityIdentifier("liveVisitors")
             Text(l.activeVisitors == 1 ? "visitor in the last 5 minutes" : "visitors in the last 5 minutes")
-                .font(.subheadline).foregroundStyle(Theme.secondary)
-            minutes(l.series).padding(.top, 12)
+                .font(.title3).foregroundStyle(Theme.secondary)
         }
-        .card()
+        .frame(maxWidth: .infinity).padding(.vertical, 20)
 
-        HStack {
-            fact("Page views, 5 min", Format.count(l.views5))
-            fact("Goals, 5 min", Format.count(l.goals5))
-            fact("Sales, 30 min", l.purchaseCount == 0 ? "0" : Format.money(minor: Double(l.revenueMinor), currency: l.currency ?? model.currency, compact: true))
+        VStack(alignment: .leading, spacing: 14) {
+            SectionTitle("Last 30 minutes")
+            minutes(l.series)
         }
-        .card()
+        .panel()
 
-        list("Pages", l.pages.map { .init(id: $0.key, label: $0.key, value: $0.count) }, "No one is on your site right now.")
-        list("From", l.referrers.map { .init(id: $0.key, label: $0.key == "(direct)" ? "Direct" : $0.key, value: $0.count) }, "No arrivals in the last 5 minutes.")
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
+            Fact(label: "Page views, last 5 min", value: Format.count(l.views5))
+            Fact(label: "Goals, last 5 min", value: Format.count(l.goals5))
+        }
+        Fact(label: "Sales, last 30 min", value: l.purchaseCount == 0 ? "0" : Format.money(minor: Double(l.revenueMinor), currency: l.currency ?? model.currency, compact: true))
 
-        VStack(alignment: .leading, spacing: 4) {
+        list("On these pages", l.pages.map { .init(id: $0.key, label: $0.key, value: $0.count) }, "No one is on your site right now.")
+        list("Came from", l.referrers.map { .init(id: $0.key, label: $0.key == "(direct)" ? "Direct" : $0.key, value: $0.count) }, "No arrivals in the last 5 minutes.")
+
+        VStack(alignment: .leading, spacing: 6) {
             SectionTitle("Latest activity").padding(.bottom, 4)
-            if l.feed.isEmpty { Text("Quiet for the last 30 minutes.").font(.subheadline).foregroundStyle(Theme.secondary).padding(.vertical, 8) }
+            if l.feed.isEmpty { Text("Quiet for the last 30 minutes.").font(.callout).foregroundStyle(Theme.secondary).padding(.vertical, 8) }
             ForEach(Array(l.feed.prefix(12).enumerated()), id: \.offset) { _, item in
-                HStack {
-                    Image(systemName: icon(item.type)).foregroundStyle(Theme.secondary).frame(width: 24)
-                    Text(item.label).lineLimit(1).truncationMode(.middle)
-                    Spacer()
-                    Text(item.at, format: .dateTime.hour().minute()).monospacedDigit().foregroundStyle(Theme.secondary)
+                HStack(spacing: 14) {
+                    Image(systemName: icon(item.type)).foregroundStyle(Theme.accent).frame(width: 28)
+                    Text(item.label).lineLimit(1).truncationMode(.middle).foregroundStyle(Theme.ink)
+                    Spacer(minLength: 8)
+                    Text(item.at, format: .dateTime.hour().minute()).font(.callout).monospacedDigit().foregroundStyle(Theme.secondary)
                 }
-                .font(.subheadline).frame(minHeight: 36)
+                .font(.body).frame(minHeight: 48)
+                .accessibilityElement(children: .combine)
             }
         }
-        .card()
+        .panel()
     }
 
     private func minutes(_ series: [LivePoint]) -> some View {
         let now = Date()
         return Chart(series, id: \.bucket) { p in
             BarMark(x: .value("Minute", p.bucket, unit: .minute), y: .value("Page views", p.views))
-                .foregroundStyle(Theme.accent).cornerRadius(2)
+                .foregroundStyle(Theme.accent).cornerRadius(3)
         }
         .chartXScale(domain: now.addingTimeInterval(-30 * 60)...now.addingTimeInterval(60))
         .chartYScale(domain: 0...max(series.map(\.views).max() ?? 0, 4))
         .chartYAxis(.hidden)
         .chartXAxis {
             AxisMarks(preset: .aligned, values: .stride(by: .minute, count: 10)) { _ in
-                AxisValueLabel(format: .dateTime.hour().minute()).foregroundStyle(Theme.secondary)
+                AxisValueLabel(format: .dateTime.hour().minute()).font(.footnote).foregroundStyle(Theme.secondary)
             }
         }
-        .frame(height: 90)
+        .frame(height: 120)
         .accessibilityLabel("Page views per minute over the last 30 minutes")
     }
 
@@ -115,16 +123,7 @@ struct LiveView: View {
             SectionTitle(title)
             BarList(rows: rows, empty: empty)
         }
-        .card()
-    }
-
-    private func fact(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.headline).monospacedDigit().foregroundStyle(Theme.ink).lineLimit(1).minimumScaleFactor(0.7)
-            Text(label).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1).minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .panel(padding: 18)
     }
 
     private func icon(_ type: String) -> String {
