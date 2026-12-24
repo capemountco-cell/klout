@@ -30,6 +30,13 @@ enum Period: Int, CaseIterable, Identifiable, Codable {
         Self.utc.date(byAdding: .day, value: -(days - 1), to: Self.utc.startOfDay(for: now))!
     }
 
+    /// Where a window that ends today stops: the end of the day, not this moment.
+    /// The phone's clock can be behind the server's, and then the newest visits
+    /// would count as the future and go missing.
+    static func end(now: Date = Date()) -> Date {
+        utc.date(byAdding: .day, value: 1, to: utc.startOfDay(for: now))!
+    }
+
     /// First day of the equally long window before it.
     func previousStart(now: Date = Date()) -> Date {
         Self.utc.date(byAdding: .day, value: -days, to: start(now: now))!

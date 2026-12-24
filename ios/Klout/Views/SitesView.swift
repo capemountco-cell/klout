@@ -28,7 +28,11 @@ struct SitesView: View {
                 }
             }
             .task(id: Scope(site: model.siteID, period: model.period, count: model.sites.count)) {
-                if model.siteID == nil { await model.loadOverview() }
+                // Again every minute, so new visits show up by themselves.
+                while !Task.isCancelled {
+                    if model.siteID == nil { await model.loadOverview() }
+                    try? await Task.sleep(for: .seconds(60))
+                }
             }
             .task { await model.loadSites() }
             .task { await model.loadRankings() }

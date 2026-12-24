@@ -16,6 +16,9 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Period.day(Period.week.previousStart(now: now)), "2026-02-17")
         XCTAssertEqual(Period.date("2026-02-24"), Period.week.start(now: now))
         XCTAssertNil(Period.date("nope"))
+        // Visits from the last moments still count when the phone's clock is behind.
+        XCTAssertEqual(Period.end(now: now).timeIntervalSince(Period.utc.startOfDay(for: now)), 86400)
+        XCTAssertGreaterThan(Period.end(now: now), now)
     }
 
     func testSummaryUsesDistinctVisitorsAndHandlesZero() {

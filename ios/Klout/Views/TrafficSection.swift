@@ -23,7 +23,12 @@ struct TrafficSection: View {
                 ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, minHeight: 320)
             }
         }
-        .task(id: Scope(site: model.siteID, period: model.period)) { await model.loadOverview() }
+        .task(id: Scope(site: model.siteID, period: model.period)) {
+            while !Task.isCancelled {
+                await model.loadOverview()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
         .sheet(isPresented: $following) { FollowSheet(siteID: model.siteID) }
     }
 

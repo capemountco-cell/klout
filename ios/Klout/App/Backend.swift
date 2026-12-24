@@ -243,7 +243,7 @@ actor Backend {
     func overview(sites: [Site], period: Period, currency: String) async throws -> Overview {
         let now = Date()
         let ids = sites.map(\.id.uuidString)
-        let start = period.start(now: now), before = period.previousStart(now: now)
+        let start = period.start(now: now), end = Period.end(now: now), before = period.previousStart(now: now)
         @Sendable func totals(_ from: Date, _ to: Date) async throws -> Totals {
             try await rpc("klout_stats_totals", ["_site_ids": ids, "_from": PostgresDate.string(from), "_to": PostgresDate.string(to)])
         }
@@ -254,11 +254,11 @@ actor Backend {
         }
         @Sendable func breakdown(_ d: Dimension) async throws -> (String, [BreakdownRow]) {
             (d.rawValue, try await rpc("klout_stats_breakdown", [
-                "_site_ids": ids, "_from": PostgresDate.string(start), "_to": PostgresDate.string(now), "_dimension": d.rawValue, "_limit": 8,
+                "_site_ids": ids, "_from": PostgresDate.string(start), "_to": PostgresDate.string(end), "_dimension": d.rawValue, "_limit": 8,
             ]))
         }
         async let daily: [SiteSeries] = rpc("klout_portfolio_daily", ["_site_ids": ids, "_from": Period.day(before), "_to": Period.day(now)])
-        async let current = totals(start, now)
+        async let current = totals(start, end)
         async let previous = totals(before, start.addingTimeInterval(-1))
         async let source = breakdown(.source)
         async let page = breakdown(.page)
@@ -272,7 +272,7 @@ actor Backend {
         let first = Period.day(start)
         let split = (points.filter { $0.day >= first }, points.filter { $0.day < first })
         let t = try await current
-        let each = sites.count > 1 ? SiteFigures.split(series, from: first, visitors: try await visitors(start, now), before: try await visitors(before, start.addingTimeInterval(-1))) : nil
+        let each = sites.count > 1 ? SiteFigures.split(series, from: first, visitors: try await visitors(start, end), before: try await visitors(before, start.addingTimeInterval(-1))) : nil
         return Overview(
             points: split.0,
             current: Summary(points: split.0, visitors: t.visitors),
@@ -317,7 +317,7 @@ actor Backend {
 
     func mentionDays(sites: [Site], period: Period) async throws -> [MentionDay] {
         let now = Date()
-        return try await rpc("klout_mentions_daily", ["_site_ids": sites.map(\.id.uuidString), "_from": PostgresDate.string(period.start(now: now)), "_to": PostgresDate.string(now)])
+        return try await rpc("klout_mentions_daily", ["_site_ids": sites.map(\.id.uuidString), "_from": PostgresDate.string(period.start(now: now)), "_to": PostgresDate.string(Period.end(now: now))])
     }
 
     /// One UTC day's posts, most seen first.

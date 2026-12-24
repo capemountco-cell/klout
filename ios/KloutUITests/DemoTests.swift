@@ -63,7 +63,9 @@ final class DemoTests: XCTestCase {
         app.reveal(chart)
         // The chart mustn't hold on to a swipe: the page has to move with it.
         let before = chart.frame.minY
-        chart.swipeUp(velocity: .slow)
+        // From near its top: its lower part can be behind the bar.
+        let grip = chart.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        grip.press(forDuration: 0, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: -200)), withVelocity: .slow, thenHoldForDuration: 0)
         XCTAssertLessThan(chart.frame.minY, before - 40, "a swipe on the chart scrolls the page")
 
         // Back to today, which has posts.
