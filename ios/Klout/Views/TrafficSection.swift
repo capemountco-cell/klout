@@ -29,9 +29,15 @@ struct TrafficSection: View {
 
     @ViewBuilder private func content(_ o: Overview) -> some View {
         // Right above the chart they change.
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 160 : 102), spacing: 8)], spacing: 8) {
-            ForEach(Metric.allCases) { m in tile(m, o) }
+        // One row that slides, so the chart stays on the first screen.
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(Metric.allCases) { m in tile(m, o).frame(width: typeSize.isAccessibilitySize ? 190 : 108) }
+            }
+            .padding(.horizontal, Theme.gutter)
         }
+        .scrollIndicators(.hidden)
+        .padding(.horizontal, -Theme.gutter)
         .sensoryFeedback(.selection, trigger: metricID)
 
         TrendCard(overview: o, metric: metric, mentions: model.mentionDays)

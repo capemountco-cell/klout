@@ -73,7 +73,7 @@ jobs:
         run: |
           # Keep a record of what the app was last doing, in case it freezes.
           mkdir -p build/busy
-          (while sleep 15; do
+          (set +e +o pipefail; while sleep 15; do
             for p in $(pgrep -x Klout); do sample "$p" 1 -file "build/busy/$(date +%H%M%S).txt" >/dev/null 2>&1; done
             ls -t build/busy/*.txt 2>/dev/null | tail -n +9 | xargs rm -f
           done) &

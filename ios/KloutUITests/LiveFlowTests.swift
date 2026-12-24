@@ -103,7 +103,8 @@ final class LiveFlowTests: XCTestCase {
 
         // Follow a phrase on X. Whether posts come back depends on the search service.
         let follow = app.buttons["Follow a phrase on X"]
-        for _ in 0..<6 where !(follow.exists && follow.isHittable) { app.swipeDown(velocity: .slow) }
+        // It can start out behind the bar at the bottom, or above the screen.
+        reach(follow)
         follow.tap()
         XCTAssertTrue(app.textFields["phrase"].waitForExistence(timeout: 10))
         app.buttons["xtube"].firstMatch.tap()

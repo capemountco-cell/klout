@@ -86,6 +86,11 @@ struct FloatingBar: View {
         .background(Color(rgb: 0x1C1C1E), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
         .padding(.horizontal, Theme.gutter).padding(.top, 8).padding(.bottom, 6)
+        // Hides what scrolls behind and below the bar.
+        .background(alignment: .bottom) {
+            LinearGradient(stops: [.init(color: .black.opacity(0), location: 0), .init(color: .black, location: 0.35)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea().allowsHitTesting(false)
+        }
         .sensoryFeedback(.selection, trigger: saved)
     }
 }

@@ -75,10 +75,10 @@ struct LiveSection: View {
         .panel()
 
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
-            Fact(label: "Page views, last 5 min", value: Format.count(l.views5))
-            Fact(label: "Goals, last 5 min", value: Format.count(l.goals5))
+            Fact(label: "Page views, 5 min", value: Format.count(l.views5))
+            Fact(label: "Goals, 5 min", value: Format.count(l.goals5))
         }
-        Fact(label: "Sales, last 30 min", value: l.purchaseCount == 0 ? "0" : Format.money(minor: Double(l.revenueMinor), currency: l.currency ?? model.currency, compact: true))
+        Fact(label: "Sales, 30 min", value: l.purchaseCount == 0 ? "0" : Format.money(minor: Double(l.revenueMinor), currency: l.currency ?? model.currency, compact: true))
 
         list("On these pages", l.pages.map { .init(id: $0.key, label: $0.key, value: $0.count) }, "No one is on your site right now.") { row in Task { await model.open(path: row.id) } }
         list("Came from", l.referrers.map { .init(id: $0.key, label: $0.key == "(direct)" ? "Direct" : $0.key, value: $0.count) }, "No arrivals in the last 5 minutes.")
