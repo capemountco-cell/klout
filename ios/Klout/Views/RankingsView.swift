@@ -121,6 +121,7 @@ struct RankingsView: View {
                     if k.isBoosted() { Label("Every 3 hours", systemImage: "bolt.fill").foregroundStyle(Theme.accent) }
                 }
                 .font(.subheadline.weight(.medium)).lineLimit(1)
+                if let last = k.lastRanked { Text("Last \(last)").font(.subheadline).monospacedDigit().foregroundStyle(Theme.secondary).multilineTextAlignment(.leading) }
             }
             Spacer(minLength: 0)
             if model.checking.contains(k.id) {
@@ -143,6 +144,14 @@ struct RankingsView: View {
 extension Keyword {
     var positionText: String {
         lastPosition.map { "#\($0)" } ?? (lastCheckedAt == nil ? "–" : "\(Config.rankDepth)+")
+    }
+
+    /// "#30 today at 4:57 PM", once it has dropped out.
+    var lastRanked: String? {
+        guard lastPosition == nil, let p = rankedPosition, let at = rankedAt else { return nil }
+        let time = at.formatted(date: .omitted, time: .shortened)
+        let day = Calendar.current.isDateInToday(at) ? "today" : Calendar.current.isDateInYesterday(at) ? "yesterday" : at.formatted(.dateTime.day().month(.abbreviated))
+        return "#\(p) \(day) at \(time)"
     }
 }
 
@@ -226,7 +235,10 @@ struct KeywordView: View {
         .padding(.vertical, 8)
 
         if model.searchKeyMissing { Notice(icon: "key", text: "Rank checks start once the Serper key is added on the server.") }
-        if k.lastPosition == nil, k.lastCheckedAt != nil { Text("Not in Google's top \(Config.rankDepth) right now.").font(.callout).foregroundStyle(Theme.secondary) }
+        if k.lastPosition == nil, k.lastCheckedAt != nil {
+            Text("Not in Google's top \(Config.rankDepth) right now." + (k.lastRanked.map { " Last ranked \($0)." } ?? "")).font(.callout).foregroundStyle(Theme.secondary)
+                .accessibilityIdentifier("lastRanked")
+        }
         if let a = k.agreement { Notice(icon: "arrow.triangle.branch", text: a) }
         if let e = k.lastError { Notice(icon: "exclamationmark.triangle", text: "The last check failed: \(e). Klout will try again within the hour.") }
 
@@ -251,11 +263,18 @@ struct KeywordView: View {
 
         VStack(alignment: .leading, spacing: 14) {
             SectionTitle("History")
-            if history.contains(where: { $0.position != nil }) {
-                RankChart(checks: history)
+            if history.isEmpty {
+                Text(loaded ? "Every check is listed here with its time." : "Loading…").font(.callout).foregroundStyle(Theme.secondary)
             } else {
-                Text(loaded ? "Positions are plotted here as Klout checks them." : "Loading…")
-                    .font(.callout).foregroundStyle(Theme.secondary)
+                let ranked = history.filter { $0.position != nil }.count
+                Text("Ranked in \(ranked) of \(history.count) \(history.count == 1 ? "check" : "checks")")
+                    .font(.callout).monospacedDigit().foregroundStyle(Theme.secondary)
+                if ranked > 0 { RankChart(checks: history) }
+                RankTimeline(days: RankDay.newest(8, of: history))
+                if history.count > 8 {
+                    NavigationLink("See all checks") { AllChecks(checks: history) }.buttonStyle(PillButton(kind: .secondary))
+                        .accessibilityIdentifier("allChecks")
+                }
             }
         }
         .panel()
@@ -295,41 +314,100 @@ struct KeywordView: View {
     }
 }
 
-/// Position over time, with #1 at the top. Checks off the list leave a gap.
+/// Every check with its hour: where the site was, or that it wasn't there.
+private struct RankTimeline: View {
+    let days: [RankDay]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach(days) { d in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(Self.title(d.day)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.secondary).padding(.bottom, 4)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(d.checks) { c in
+                        if c.id != d.checks.first?.id { Hairline() }
+                        row(c)
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ c: RankCheck) -> some View {
+        HStack(spacing: 12) {
+            Circle().fill(c.position == nil ? Color.clear : Theme.accent).frame(width: 10, height: 10)
+                .overlay { if c.position == nil { Circle().strokeBorder(Color.white.opacity(0.4), lineWidth: 1.5) } }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(c.checkedAt.formatted(date: .omitted, time: .shortened)).font(.body).foregroundStyle(Theme.ink)
+                if let seen = c.seenIn, let all = c.searches, seen > 0 {
+                    Text("In \(seen) of \(all) searches").font(.subheadline).foregroundStyle(Theme.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            Text(c.position.map { "#\($0)" } ?? "Not found")
+                .font(c.position == nil ? .body : .title3.weight(.semibold))
+                .foregroundStyle(c.position == nil ? Theme.secondary : Theme.ink)
+        }
+        .monospacedDigit().frame(minHeight: 52)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("check")
+    }
+
+    static func title(_ day: Date) -> String {
+        Calendar.current.isDateInToday(day) ? "Today" : Calendar.current.isDateInYesterday(day) ? "Yesterday"
+            : day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+    }
+}
+
+private struct AllChecks: View {
+    let checks: [RankCheck]
+    var body: some View {
+        ScrollView {
+            RankTimeline(days: RankDay.make(checks)).panel().padding(Theme.gutter)
+        }
+        .detailPage("All checks")
+    }
+}
+
+/// Position over time, with #1 at the top. A check that didn't find the site is
+/// a hollow dot at the bottom, and breaks the line.
 private struct RankChart: View {
     let checks: [RankCheck]
     @State private var selected: Date?
 
-    private struct Item: Identifiable { let id: Int; let date: Date; let position: Int; let run: Int }
-    private var items: [Item] {
+    private var runs: [(check: RankCheck, run: Int)] {
         var run = 0
-        var out: [Item] = []
-        for c in checks {
-            if let p = c.position { out.append(Item(id: c.id, date: c.checkedAt, position: p, run: run)) } else { run += 1 }
+        return checks.map { c in
+            if c.position == nil { run += 1 }
+            return (c, run)
         }
-        return out
     }
 
     var body: some View {
-        let items = items
-        // Several checks a day need the time as well as the date.
-        let short = zip(items, items.dropFirst()).contains { Calendar.current.isDate($0.date, inSameDayAs: $1.date) }
-        let worst = max(items.map(\.position).max() ?? 10, 10)
-        let picked = selected.flatMap { s in items.min { abs($0.date.timeIntervalSince(s)) < abs($1.date.timeIntervalSince(s)) } }
+        let worst = max(checks.compactMap(\.position).max() ?? 10, 10)
+        let floor = -Double(worst) * 1.18
+        let picked = selected.flatMap { s in checks.min { abs($0.checkedAt.timeIntervalSince(s)) < abs($1.checkedAt.timeIntervalSince(s)) } }
+        let hours = (checks.last?.checkedAt.timeIntervalSince(checks.first?.checkedAt ?? .now) ?? 0) < 2 * 86_400
         VStack(alignment: .leading, spacing: 8) {
-            Text(picked.map { "\($0.date.formatted(short ? .dateTime.day().month(.abbreviated).hour().minute() : .dateTime.day().month(.abbreviated))): #\($0.position)" } ?? "Higher is better")
+            Text(picked.map { "\($0.checkedAt.formatted(.dateTime.day().month(.abbreviated).hour().minute())): \($0.position.map { "#\($0)" } ?? "not found")" } ?? "Higher is better. Hollow dots: not found.")
                 .font(.subheadline).monospacedDigit().foregroundStyle(Theme.secondary)
             Chart {
-                ForEach(items) { i in
-                    // Negated so that #1 sits at the top.
-                    LineMark(x: .value("Day", i.date), y: .value("Position", -i.position), series: .value("Run", i.run))
-                        .foregroundStyle(Theme.accent).lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                    if items.count <= 14 || picked?.id == i.id {
-                        PointMark(x: .value("Day", i.date), y: .value("Position", -i.position)).foregroundStyle(Theme.accent).symbolSize(90)
+                ForEach(runs, id: \.check.id) { c, run in
+                    if let p = c.position {
+                        // Negated so that #1 sits at the top.
+                        LineMark(x: .value("Time", c.checkedAt), y: .value("Position", -Double(p)), series: .value("Run", run))
+                            .foregroundStyle(Theme.accent).lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                        if checks.count <= 30 || picked?.id == c.id {
+                            PointMark(x: .value("Time", c.checkedAt), y: .value("Position", -Double(p))).foregroundStyle(Theme.accent).symbolSize(90)
+                        }
+                    } else {
+                        PointMark(x: .value("Time", c.checkedAt), y: .value("Position", floor * 0.96))
+                            .symbol { Circle().strokeBorder(Color.white.opacity(picked?.id == c.id ? 1 : 0.45), lineWidth: 1.5).frame(width: 9, height: 9) }
                     }
                 }
             }
-            .chartYScale(domain: Double(-worst) * 1.05 ... 0)
+            .chartYScale(domain: floor ... 0)
+            .chartXScale(range: .plotDimension(padding: 10))
             .chartXSelection(value: $selected)
             .chartYAxis {
                 AxisMarks(values: worst <= 10 ? [-1, -5, -10] : worst <= 30 ? [-1, -10, -20, -30] : [-1, -25, -50, -75, -100]) { v in
@@ -338,8 +416,8 @@ private struct RankChart: View {
                 }
             }
             .chartXAxis {
-                AxisMarks(preset: .aligned, values: .automatic(desiredCount: 3)) { _ in
-                    AxisValueLabel(format: .dateTime.day().month(.abbreviated)).font(.footnote).foregroundStyle(Theme.secondary)
+                AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+                    AxisValueLabel(format: hours ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated)).font(.footnote).foregroundStyle(Theme.secondary)
                 }
             }
             .frame(height: 220)

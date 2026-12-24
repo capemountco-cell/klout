@@ -44,6 +44,12 @@ final class DemoTests: XCTestCase {
         shot("demo-02-day")
         checkTargets("Day")
 
+        // The chart mustn't hold on to a swipe: the page has to move with it.
+        let before = chart.frame.minY
+        chart.swipeUp(velocity: .slow)
+        XCTAssertLessThan(chart.frame.minY, before - 40, "a swipe on the chart scrolls the page")
+        chart.swipeDown(velocity: .slow)
+
         // Back to today, which has posts.
         for _ in 0..<40 where app.buttons["Next day"].isEnabled { app.buttons["Next day"].tap() }
         XCTAssertEqual(day.label, today)
@@ -58,7 +64,7 @@ final class DemoTests: XCTestCase {
         shot("demo-04-rankings")
         checkTargets("Rankings")
         app.buttons["tab-sites"].tap()
-        XCTAssertTrue(app.buttons["siteRow"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["siteRow"].firstMatch.waitForExistence(timeout: 10), "the tabs still work")
         shot("demo-05-sites")
         checkTargets("Sites")
         app.buttons["tab-settings"].tap()
@@ -92,7 +98,8 @@ final class DemoTests: XCTestCase {
         shot("demo-11-insights")
         checkTargets("Insights")
         let all = app.buttons["allInsights"]
-        XCTAssertTrue(all.isHittable)
+        for _ in 0..<4 where !all.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(all.isHittable, "the page scrolls down to the insights")
         all.tap()
         XCTAssertTrue(app.navigationBars["Insights"].waitForExistence(timeout: 10))
         XCTAssertEqual(app.buttons.matching(identifier: "insight").count, 3)
@@ -132,6 +139,29 @@ final class DemoTests: XCTestCase {
         app.launch()
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30))
         XCTAssertEqual(rows.count, 6, "still folded after a restart")
+    }
+
+    func testRankTimeline() {
+        app.launchArguments = ["-demo", "-tab", "rankings", "-closedDomains", "flipagram.org weheartit.net"]
+        app.launch()
+        let row = app.buttons.matching(NSPredicate(format: "identifier == 'keywordRow' AND label CONTAINS 'Last #97'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "a dropped keyword still says when it ranked")
+        for _ in 0..<6 where !row.isHittable { app.swipeUp(velocity: .slow) }
+        shot("demo-18-last-ranked")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["lastRanked"].waitForExistence(timeout: 10))
+        let all = app.buttons["allChecks"]
+        for _ in 0..<8 where !(all.exists && all.isHittable) {
+            app.swipeUp(velocity: .slow)
+            if app.staticTexts["Ranked in 6 of 12 checks"].isHittable { shot("demo-19-history") }
+        }
+        XCTAssertTrue(app.staticTexts["Ranked in 6 of 12 checks"].exists)
+        shot("demo-20-timeline")
+        all.tap()
+        XCTAssertTrue(app.navigationBars["All checks"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "check").count, 12)
+        shot("demo-21-all-checks")
+        checkTargets("All checks")
     }
 
     func testOtherNumbers() {

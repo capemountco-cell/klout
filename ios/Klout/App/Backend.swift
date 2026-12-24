@@ -329,7 +329,7 @@ actor Backend {
 
     func keywords() async throws -> [Keyword] {
         try await select("klout_keywords", [
-            "select": "id,site_id,keyword,domain,country,language,alert_threshold,last_position,previous_position,best_position,last_url,last_error,last_checked_at,boost_until,compared,last_seen_in,last_searches",
+            "select": "id,site_id,keyword,domain,country,language,alert_threshold,last_position,previous_position,best_position,last_url,last_error,last_checked_at,boost_until,compared,last_seen_in,last_searches,ranked_position,ranked_at",
             "order": "created_at.asc",
         ])
     }
@@ -356,8 +356,11 @@ actor Backend {
     }
 
     func history(_ keyword: UUID) async throws -> [RankCheck] {
+        #if DEBUG
+        if Demo.on { return Demo.checks }
+        #endif
         let rows: [RankCheck] = try await select("klout_rank_checks", [
-            "select": "id,position,depth,checked_at", "keyword_id": "eq.\(keyword.uuidString.lowercased())", "order": "checked_at.desc", "limit": "90",
+            "select": "id,position,depth,checked_at,seen_in,searches", "keyword_id": "eq.\(keyword.uuidString.lowercased())", "order": "checked_at.desc", "limit": "300",
         ])
         return rows.reversed()
     }

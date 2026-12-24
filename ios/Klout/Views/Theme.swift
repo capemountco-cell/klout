@@ -200,6 +200,8 @@ struct PillButton: ButtonStyle {
             .overlay { if kind != .primary { Capsule().strokeBorder(kind == .danger ? Theme.negative.opacity(0.3) : Theme.hairline, lineWidth: 1) } }
             .contentShape(Capsule())
             .opacity(enabled ? 1 : 0.4)
+            // Nothing shows through a button that's switched off.
+            .background(enabled ? .clear : .black, in: Capsule())
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
     }

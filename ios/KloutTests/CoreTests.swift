@@ -274,6 +274,20 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(k.agreement?.hasPrefix("Google showed this site in 3 of 6 searches.") == true)
     }
 
+    func testChecksAreListedByDayAndHour() throws {
+        var pacific = Calendar(identifier: .gregorian)
+        pacific.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        func at(_ s: String) throws -> Date { try XCTUnwrap(ISO8601DateFormatter().date(from: s)) }
+        // 07:30 UTC is still the evening before in California.
+        let checks = [
+            RankCheck(id: 1, position: 30, depth: 30, checkedAt: try at("2026-12-24T07:30:00Z")),
+            RankCheck(id: 2, position: nil, depth: 80, checkedAt: try at("2026-12-24T17:00:00Z")),
+            RankCheck(id: 3, position: 28, depth: 30, checkedAt: try at("2026-12-24T20:00:00Z")),
+        ]
+        XCTAssertEqual(RankDay.make(checks, calendar: pacific).map { $0.checks.map(\.id) }, [[3, 2], [1]])
+        XCTAssertEqual(RankDay.newest(2, of: checks, calendar: pacific).map { $0.checks.map(\.id) }, [[3, 2]])
+    }
+
     func testKeywordsAreGroupedByWebsite() {
         let groups = KeywordGroup.make([keyword("zebra"), keyword("we heart it", "weheartit.net", now: 31, before: 28), keyword("apple", "www.Xtube.fit"),
                                         keyword("xtube", now: 30, before: 41), keyword("best", now: 4)])

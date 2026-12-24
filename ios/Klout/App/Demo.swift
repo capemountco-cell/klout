@@ -76,7 +76,12 @@ enum Demo {
     private static func keyword(_ domain: String, _ text: String, _ now: Int?, _ before: Int?, boost: Bool = false, compared: Bool = true) -> Keyword {
         Keyword(id: UUID(), siteId: site.id, keyword: text, domain: domain, country: "us", language: "en", alertThreshold: 3, lastPosition: now,
                 previousPosition: before, bestPosition: now, lastUrl: nil, lastError: nil, lastCheckedAt: Date(),
-                boostUntil: boost ? Date().addingTimeInterval(200_000) : nil, compared: compared)
+                boostUntil: boost ? Date().addingTimeInterval(200_000) : nil, compared: compared, rankedPosition: now ?? before, rankedAt: Date().addingTimeInterval(now == nil ? -10_800 : 0))
+    }
+
+    /// A position that comes and goes, checked every 3 hours.
+    static let checks: [RankCheck] = [34, nil, nil, 31, 30, nil, 27, 29, nil, nil, 24, nil].enumerated().map { i, p in
+        RankCheck(id: i, position: p, depth: 80, checkedAt: Date().addingTimeInterval(Double(i - 11) * 10_800), seenIn: p == nil ? 0 : nil, searches: p == nil ? 6 : nil)
     }
 }
 #endif

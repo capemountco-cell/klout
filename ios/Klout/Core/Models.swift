@@ -169,6 +169,9 @@ struct Keyword: Codable, Identifiable, Hashable {
     /// those showed the site on page one. Nil when it was found further down.
     var lastSeenIn: Int? = nil
     var lastSearches: Int? = nil
+    /// The last position it had, and when. Kept after it drops out.
+    var rankedPosition: Int? = nil
+    var rankedAt: Date? = nil
 
     /// Worth saying only when the answers differed.
     var agreement: String? {
@@ -180,6 +183,7 @@ struct Keyword: Codable, Identifiable, Hashable {
         case boostUntil = "boost_until"
         case id, keyword, domain, country, language, compared
         case lastSeenIn = "last_seen_in", lastSearches = "last_searches"
+        case rankedPosition = "ranked_position", rankedAt = "ranked_at"
         case siteId = "site_id", alertThreshold = "alert_threshold", lastPosition = "last_position"
         case previousPosition = "previous_position", bestPosition = "best_position", lastUrl = "last_url"
         case lastError = "last_error", lastCheckedAt = "last_checked_at"
@@ -193,7 +197,11 @@ struct RankCheck: Codable, Identifiable, Hashable {
     let position: Int?
     let depth: Int
     let checkedAt: Date
-    enum CodingKeys: String, CodingKey { case id, position, depth, checkedAt = "checked_at" }
+    /// How many of the searches showed it on page one. Nil when it was further
+    /// down, and for checks that searched only once.
+    var seenIn: Int? = nil
+    var searches: Int? = nil
+    enum CodingKeys: String, CodingKey { case id, position, depth, searches, checkedAt = "checked_at", seenIn = "seen_in" }
 }
 
 struct RankAlert: Codable, Identifiable, Hashable {

@@ -47,3 +47,22 @@ struct KeywordGroup: Identifiable, Equatable {
             .sorted { $0.domain < $1.domain }
     }
 }
+
+/// One day of a keyword's checks, newest first.
+struct RankDay: Identifiable, Equatable {
+    let day: Date
+    let checks: [RankCheck]
+    var id: Date { day }
+
+    /// Days and hours are the phone's own, not UTC: "when did I rank" is about your day.
+    static func make(_ checks: [RankCheck], calendar: Calendar = .current) -> [RankDay] {
+        Dictionary(grouping: checks) { calendar.startOfDay(for: $0.checkedAt) }
+            .map { RankDay(day: $0, checks: $1.sorted { $0.checkedAt > $1.checkedAt }) }
+            .sorted { $0.day > $1.day }
+    }
+
+    /// The newest `count` checks, keeping their days.
+    static func newest(_ count: Int, of checks: [RankCheck], calendar: Calendar = .current) -> [RankDay] {
+        make(Array(checks.sorted { $0.checkedAt > $1.checkedAt }.prefix(count)), calendar: calendar)
+    }
+}

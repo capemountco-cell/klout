@@ -21,7 +21,14 @@ struct Screen<Actions: View, Content: View>: View {
             }
             .frame(minHeight: Theme.tap)
             .padding(.horizontal, Theme.gutter).padding(.vertical, 8)
-            .background(LinearGradient(colors: [.black.opacity(0.9), .black.opacity(0)], startPoint: UnitPoint(x: 0.5, y: 0.4), endPoint: .bottom).ignoresSafeArea())
+            // Blurs what scrolls under it, and fades out below.
+            .background {
+                Rectangle().fill(.ultraThinMaterial).overlay(Color.black.opacity(0.6))
+                    .mask(LinearGradient(stops: [.init(color: .black, location: 0.72), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                    .padding(.bottom, -14)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { FloatingBar() }
         .background(Backdrop())

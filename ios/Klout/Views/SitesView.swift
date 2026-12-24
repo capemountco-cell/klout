@@ -33,6 +33,7 @@ struct SitesView: View {
                     .buttonStyle(PillButton(kind: .secondary)).padding(.top, 4)
             }
             .navigationDestination(for: UUID.self) { SiteView(id: $0) }
+            .task { await model.loadSites() }
             .sheet(isPresented: $adding) { AddSiteSheet() }
             // A site that was just added opens on its tracking snippet.
             .onChange(of: model.openSite, initial: true) { _, id in

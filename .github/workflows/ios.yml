@@ -1,7 +1,8 @@
 name: iOS app
 
 # Builds, tests and packages the iPhone app. Put [live] in a commit message to
-# also run the end-to-end test, which creates throwaway data in the backend.
+# also photograph every screen and run the end-to-end test, which creates
+# throwaway data in the backend.
 on:
   push:
     branches: ["claude/ios-**", "main"]
@@ -21,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(contains(github.event.head_commit.message, '[live]') && '["unit","ipa","live"]' || '["unit","ipa"]') }}
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[live]') && '["unit","ipa","screens","live"]' || '["unit","ipa"]') }}
     # Intel: GitHub's Apple silicon runners were too short of capacity to start.
     runs-on: macos-15-intel
     timeout-minutes: 60
@@ -67,16 +68,22 @@ jobs:
         with:
           name: Klout-ipa
           path: ios/build/Klout.ipa
-      - name: Live end-to-end test
-        if: matrix.part == 'live'
+      - name: Screens and end-to-end tests
+        if: matrix.part == 'screens' || matrix.part == 'live'
         run: |
-          xcodebuild test -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" \
-            -derivedDataPath build/dd -only-testing:KloutUITests -resultBundlePath build/live.xcresult -quiet
+          xcodebuild test -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" -derivedDataPath build/dd \
+            -only-testing:KloutUITests/${{ matrix.part == 'live' && 'LiveFlowTests' || 'DemoTests' }} -resultBundlePath build/ui.xcresult -quiet
+      - name: Say what failed
+        if: failure() && (matrix.part == 'screens' || matrix.part == 'live')
+        run: |
+          xcrun xcresulttool get test-results summary --path build/ui.xcresult | python3 -c "
+          import json,sys
+          for f in json.load(sys.stdin).get('testFailures', []): print('FAILED', f.get('testIdentifierString'), '|', f.get('failureText'))"
       - name: Export screenshots
-        if: always() && matrix.part == 'live'
-        run: xcrun xcresulttool export attachments --path build/live.xcresult --output-path build/screenshots
+        if: always() && (matrix.part == 'screens' || matrix.part == 'live')
+        run: xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/screenshots
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.part == 'live'
+        if: always() && (matrix.part == 'screens' || matrix.part == 'live')
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.part }}
           path: ios/build/screenshots

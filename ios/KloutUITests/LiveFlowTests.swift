@@ -159,11 +159,10 @@ final class LiveFlowTests: XCTestCase {
         XCTAssertTrue(remove.waitForExistence(timeout: 10))
         for _ in 0..<8 where !remove.isHittable { app.swipeUp() }
         remove.tap()
-        // The confirmation has a button with the same name; wait for it to appear.
-        let both = app.buttons.matching(identifier: "Delete website")
-        expectation(for: NSPredicate(format: "count > 1"), evaluatedWith: both)
-        waitForExpectations(timeout: 10)
-        both.allElementsBoundByIndex.last?.tap()
+        // The confirmation has a button with the same name.
+        let confirm = app.sheets.buttons["Delete website"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        confirm.tap()
         XCTAssertTrue(app.buttons["Add your website"].waitForExistence(timeout: 30))
     }
 }

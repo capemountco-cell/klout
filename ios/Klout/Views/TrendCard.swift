@@ -117,8 +117,9 @@ struct PlotFrame: ViewModifier {
             .chartLegend(.hidden)
             .chartXAxis {
                 if showsDates {
-                    AxisMarks(preset: .aligned, values: ChartDays.labels(days).compactMap { days.firstIndex(of: $0) }.map(Double.init)) { v in
-                        AxisValueLabel {
+                    AxisMarks(values: ChartDays.labels(days).compactMap { days.firstIndex(of: $0) }.map(Double.init)) { v in
+                        // The first date starts at the plot's edge instead of hanging over it.
+                        AxisValueLabel(anchor: v.index == 0 ? .topLeading : .top) {
                             if let i = v.as(Double.self), days.indices.contains(Int(i)), let d = Period.date(days[Int(i)]) {
                                 Text(d, format: Self.day).font(.footnote).foregroundStyle(Theme.secondary).fixedSize()
                             }
@@ -138,13 +139,15 @@ struct PlotFrame: ViewModifier {
                 }
             }
             // The whole plot is the target: tap anywhere, or hold and slide.
-            .chartGesture { proxy in
-                SpatialTapGesture()
-                    .onEnded { t in if let x: Double = proxy.value(atX: t.location.x) { pick(Int(x.rounded()), false) } }
-                    .simultaneously(with: LongPressGesture(minimumDuration: 0.18).sequenced(before: DragGesture(minimumDistance: 0))
-                        .onChanged { g in
-                            if case .second(true, let drag?) = g, let x: Double = proxy.value(atX: drag.location.x) { pick(Int(x.rounded()), true) }
-                        })
+            .chartOverlay { proxy in
+                GeometryReader { g in
+                    if let anchor = proxy.plotFrame {
+                        let left = g[anchor].minX
+                        PlotTouch { x, sliding in
+                            if let day: Double = proxy.value(atX: x - left) { pick(Int(day.rounded()), sliding) }
+                        }
+                    }
+                }
             }
     }
 }

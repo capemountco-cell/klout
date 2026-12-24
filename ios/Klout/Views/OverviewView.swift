@@ -20,6 +20,7 @@ struct OverviewView: View {
                 if model.siteID == nil || model.sites.count == 1 {
                     Button { adding = true } label: {
                         Label("Website", systemImage: "plus").font(.callout.weight(.semibold)).foregroundStyle(Theme.ink)
+                            .lineLimit(1).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                             .padding(.horizontal, 18).frame(minHeight: Theme.tap)
                             .background(Theme.raised, in: Capsule())
                             .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
@@ -163,7 +164,7 @@ struct OverviewView: View {
         let change = o.current.change(m, from: o.previous)
         return Button { withAnimation(.snappy) { metricID = m.rawValue } } label: {
             VStack(alignment: .leading, spacing: 5) {
-                Text(m.label).font(.footnote.weight(.medium)).foregroundStyle(on ? Color.black.opacity(0.65) : Theme.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                Text(m.label).font(.footnote.weight(.medium)).foregroundStyle(on ? Color.black.opacity(0.65) : Theme.secondary).lineLimit(1).minimumScaleFactor(0.65)
                 Text(m.format(o.current.value(m), currency: o.currency, compact: true))
                     .font(.title2.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
                     .foregroundStyle(on ? Color.black : Theme.ink)
