@@ -79,8 +79,9 @@ enum Demo {
                 boostUntil: boost ? Date().addingTimeInterval(200_000) : nil, compared: compared, rankedPosition: now ?? before, rankedAt: Date().addingTimeInterval(now == nil ? -10_800 : 0))
     }
 
-    static let alerts: [RankAlert] = [("up", 14, 8, "xtube", 0.4), ("dropped", 97, nil, "stretching for beginners", 1), ("entered", nil, 64, "home workout app", 27)].enumerated().map { i, a in
-        RankAlert(id: 9 - i, kind: a.0, fromPosition: a.1, toPosition: a.2, createdAt: Date().addingTimeInterval(-a.4 * 3600), keyword: .init(keyword: a.3, domain: "xtube.fit"))
+    static let alerts = [alert(9, "up", 14, 8, "xtube", hours: 0.4), alert(8, "dropped", 97, nil, "stretching for beginners", hours: 1), alert(7, "entered", nil, 64, "home workout app", hours: 27)]
+    private static func alert(_ id: Int, _ kind: String, _ from: Int?, _ to: Int?, _ keyword: String, hours: Double) -> RankAlert {
+        RankAlert(id: id, kind: kind, fromPosition: from, toPosition: to, createdAt: Date().addingTimeInterval(-hours * 3600), keyword: .init(keyword: keyword, domain: "xtube.fit"))
     }
 
     /// A position that comes and goes, checked every 3 hours.
