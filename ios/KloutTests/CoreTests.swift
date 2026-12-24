@@ -265,6 +265,15 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(keyword("a", now: 8, before: 8).movement, .same)
     }
 
+    func testSaysWhenGooglesAnswersDiffered() {
+        var k = keyword("omegle", now: 3)
+        XCTAssertNil(k.agreement)
+        (k.lastSeenIn, k.lastSearches) = (6, 6)
+        XCTAssertNil(k.agreement)
+        k.lastSeenIn = 3
+        XCTAssertTrue(k.agreement?.hasPrefix("Google showed this site in 3 of 6 searches.") == true)
+    }
+
     func testKeywordsAreGroupedByWebsite() {
         let groups = KeywordGroup.make([keyword("zebra"), keyword("we heart it", "weheartit.net", now: 31, before: 28), keyword("apple", "www.Xtube.fit"),
                                         keyword("xtube", now: 30, before: 41), keyword("best", now: 4)])

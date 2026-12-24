@@ -165,10 +165,21 @@ struct Keyword: Codable, Identifiable, Hashable {
     var boostUntil: Date?
     /// True once there are two checks to compare. Missing in older caches.
     var compared: Bool? = nil
+    /// Google's answers vary, so each check asks several times: how many of
+    /// those showed the site on page one. Nil when it was found further down.
+    var lastSeenIn: Int? = nil
+    var lastSearches: Int? = nil
+
+    /// Worth saying only when the answers differed.
+    var agreement: String? {
+        guard lastPosition != nil, let seen = lastSeenIn, let all = lastSearches, seen > 0, seen < all else { return nil }
+        return "Google showed this site in \(seen) of \(all) searches. Its answers vary, so this is the usual position when it appears."
+    }
 
     enum CodingKeys: String, CodingKey {
         case boostUntil = "boost_until"
         case id, keyword, domain, country, language, compared
+        case lastSeenIn = "last_seen_in", lastSearches = "last_searches"
         case siteId = "site_id", alertThreshold = "alert_threshold", lastPosition = "last_position"
         case previousPosition = "previous_position", bestPosition = "best_position", lastUrl = "last_url"
         case lastError = "last_error", lastCheckedAt = "last_checked_at"

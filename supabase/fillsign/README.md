@@ -36,6 +36,8 @@ next to other apps that share that project.
 
 - `0011_klout_rank_compared.sql`: tells a first rank check from a keyword that just entered the top 100.
 
+- `0012_klout_rank_samples.sql`: each rank check asks Google several times, because its answers vary.
+
 All of it is already applied and deployed. The SQL lives outside
 `supabase/migrations` so Lovable never tries to run it against a Cloud database.
 

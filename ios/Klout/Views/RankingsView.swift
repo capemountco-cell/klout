@@ -227,6 +227,7 @@ struct KeywordView: View {
 
         if model.searchKeyMissing { Notice(icon: "key", text: "Rank checks start once the Serper key is added on the server.") }
         if k.lastPosition == nil, k.lastCheckedAt != nil { Text("Not in Google's top \(Config.rankDepth) right now.").font(.callout).foregroundStyle(Theme.secondary) }
+        if let a = k.agreement { Notice(icon: "arrow.triangle.branch", text: a) }
         if let e = k.lastError { Notice(icon: "exclamationmark.triangle", text: "The last check failed: \(e). Klout will try again within the hour.") }
 
         VStack(alignment: .leading, spacing: 8) {
@@ -244,7 +245,7 @@ struct KeywordView: View {
             Text(k.isBoosted() ? "Until \(k.boostUntil!.formatted(.dateTime.weekday(.wide).hour().minute())), then once a day."
                                : "For newly launched sites. Runs for 72 hours, then goes back to once a day.")
                 .font(.callout).foregroundStyle(Theme.secondary)
-            Text("Uses up to 80 Serper credits a day.").font(.callout).foregroundStyle(Theme.secondary)
+            Text("Uses about 50 to 120 Serper credits a day.").font(.callout).foregroundStyle(Theme.secondary)
         }
         .panel()
 
@@ -261,7 +262,7 @@ struct KeywordView: View {
 
         VStack(alignment: .leading, spacing: 8) {
             SectionTitle("Alerts")
-            BigStepper(title: "Moves of \(k.alertThreshold) \(k.alertThreshold == 1 ? "place" : "places") or more", value: Binding(get: { k.alertThreshold }, set: { v in
+            BigStepper(title: "Alert me when it moves \(k.alertThreshold) \(k.alertThreshold == 1 ? "place" : "places") or more", value: Binding(get: { k.alertThreshold }, set: { v in
                 Task { do { try await model.setThreshold(id, v) } catch { self.error = AppModel.text(error) } }
             }), range: 1...30)
             Text("You're also told when this keyword enters or leaves the top 10, or the top \(Config.rankDepth).")
@@ -377,7 +378,7 @@ struct AddKeywordSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 Toggle(isOn: $boost) { Text("Check every 3 hours").font(.title3.weight(.semibold)).foregroundStyle(Theme.ink) }
                     .toggleStyle(RowToggle()).accessibilityIdentifier("boostNew")
-                Text("For newly launched sites. Runs for 72 hours, then goes back to once a day. Uses up to 80 Serper credits a day.")
+                Text("For newly launched sites. Runs for 72 hours, then goes back to once a day. Uses about 50 to 120 Serper credits a day.")
                     .font(.callout).foregroundStyle(Theme.secondary)
             }
             .panel()
@@ -392,7 +393,7 @@ struct AddKeywordSheet: View {
             .panel(padding: 0)
             if site != nil, domain == nil { Notice(icon: "globe", text: "This site has no domain. Add one on its page first.") }
             VStack(alignment: .leading, spacing: 6) {
-                BigStepper(title: "Alert me at \(threshold) \(threshold == 1 ? "place" : "places")", value: $threshold, range: 1...30)
+                BigStepper(title: "Alert me when it moves \(threshold) \(threshold == 1 ? "place" : "places") or more", value: $threshold, range: 1...30)
                 Text("Small moves happen every day. 3 places keeps the noise down.").font(.callout).foregroundStyle(Theme.secondary)
             }
             .panel()
