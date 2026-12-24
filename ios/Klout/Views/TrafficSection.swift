@@ -1,89 +1,33 @@
 import SwiftUI
 
-struct OverviewView: View {
+/// Visitors, sales and where they come from, for the site that's open.
+struct TrafficSection: View {
     @Environment(AppModel.self) private var model
     @AppStorage("metric") private var metricID = Metric.revenue.rawValue
-    @AppStorage("tab") private var tab = AppTab.overview.rawValue
     @State private var following = false
-    @State private var adding = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("dimension") private var dimensionID = Dimension.source.rawValue
 
     private var metric: Metric { Metric(rawValue: metricID) ?? .revenue }
     private var dimension: Dimension { Dimension(rawValue: dimensionID) ?? .source }
-    private struct Scope: Equatable { let site: UUID?; let period: Period; let count: Int }
+    private struct Scope: Equatable { let site: UUID?; let period: Period }
 
     var body: some View {
         @Bindable var model = model
-        NavigationStack {
-            Screen(refresh: { await model.loadSites(); await model.loadOverview() }) {
-                if let o = model.overview { greeting(o) } else { Headline("Overview") }
-            } actions: {
-                if model.siteID == nil || model.sites.count == 1 {
-                    CircleButton(icon: "plus", label: "Add website") { adding = true }
-                } else { ScopeMenu() }
-            } content: {
-                if model.siteID != nil, model.sites.count > 1 {
-                    Button { withAnimation(.snappy) { model.siteID = nil } } label: {
-                        HStack(spacing: 12) {
-                            Label("All sites", systemImage: "chevron.left").font(.body.weight(.semibold)).foregroundStyle(Theme.ink).fixedSize()
-                            Spacer(minLength: 0)
-                            Text(model.scopeTitle).font(.body).foregroundStyle(Theme.secondary).lineLimit(1).truncationMode(.middle)
-                        }
-                            .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading).contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressableCard()).accessibilityIdentifier("allSites")
-                }
-                Chips(options: Period.allCases.map { ($0, $0.label) }, selection: $model.period)
-                if let error = model.overviewError { Notice(icon: "wifi.exclamationmark", text: error) }
-                if let o = model.overview {
-                    content(o)
-                } else if model.overviewError == nil {
-                    ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, minHeight: 320)
-                }
+        VStack(alignment: .leading, spacing: 16) {
+            Chips(options: Period.allCases.map { ($0, $0.label) }, selection: $model.period)
+            if let error = model.overviewError { Notice(icon: "wifi.exclamationmark", text: error) }
+            if let o = model.overview {
+                content(o)
+            } else if model.overviewError == nil {
+                ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, minHeight: 320)
             }
-            .task(id: Scope(site: model.siteID, period: model.period, count: model.sites.count)) { await model.loadOverview() }
-            .sheet(isPresented: $adding) { AddSiteSheet() }
-            .sheet(isPresented: $following) { FollowSheet(siteID: model.siteID) }
         }
-    }
-
-    /// The two numbers that matter most, on one line.
-    private func greeting(_ o: Overview) -> some View {
-        let visitors = "\(Format.count(o.current.visitors)) \(o.current.visitors == 1 ? "visitor" : "visitors")"
-        let money = o.current.revenueMinor > 0 ? " · " + Format.money(minor: Double(o.current.revenueMinor), currency: o.currency, compact: true) : ""
-        return Headline(visitors + money).monospacedDigit().accessibilityIdentifier("greeting")
+        .task(id: Scope(site: model.siteID, period: model.period)) { await model.loadOverview() }
+        .sheet(isPresented: $following) { FollowSheet(siteID: model.siteID) }
     }
 
     @ViewBuilder private func content(_ o: Overview) -> some View {
-        if model.siteID == nil, let each = o.sites, each.count > 1 {
-            ForEach(each) { f in
-                if let site = model.sites.first(where: { $0.id == f.siteId }) {
-                    Button { withAnimation(.snappy) { model.siteID = site.id } } label: { SiteCard(site: site, figures: f) }
-                        .buttonStyle(PressableCard())
-                        .accessibilityIdentifier("siteCard")
-                }
-            }
-            SectionTitle("All sites together").padding(.top, 16)
-        }
-        if let online = model.online {
-            Button { tab = AppTab.live.rawValue } label: {
-                HStack(spacing: 12) {
-                    Circle().fill(online > 0 ? Theme.positive : Color.white.opacity(0.35)).frame(width: 10, height: 10)
-                    Text("\(Text(Format.count(online)).fontWeight(.semibold)) \(online == 1 ? "visitor" : "visitors") right now")
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
-                }
-                .font(.body).monospacedDigit().foregroundStyle(Theme.ink)
-                .padding(.horizontal, 18).frame(minHeight: 52)
-                .background(Theme.panel, in: Capsule())
-                .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
-                .contentShape(Capsule())
-            }
-            .buttonStyle(PressableCard())
-            .accessibilityIdentifier("online")
-        }
-
         // Right above the chart they change.
         LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 160 : 102), spacing: 8)], spacing: 8) {
             ForEach(Metric.allCases) { m in tile(m, o) }
@@ -107,7 +51,7 @@ struct OverviewView: View {
             }
             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 14)
             BarList(rows: (o.breakdowns[dimension.rawValue] ?? []).map { .init(id: $0.key, label: dimension.label(for: $0.key), value: $0.visitors) },
-                    empty: dimension == .goal ? "No goals reached yet. Add goals from a site's page." : "No visits in this period.",
+                    empty: dimension == .goal ? "No goals reached yet. Add goals under Setup." : "No visits in this period.",
                     open: dimension == .page ? { row in Task { await model.open(path: row.id) } } : nil)
         }
         .panel(padding: 14)
@@ -120,10 +64,6 @@ struct OverviewView: View {
             Fact(label: "Goals reached", value: Format.count(o.totals.goalCompletions))
         }
 
-        if o.mixedCurrency {
-            Text("Revenue covers only your \(o.currency) sites. Pick one site to see another currency.")
-                .font(.subheadline).foregroundStyle(Theme.secondary)
-        }
     }
 
     /// Offers X tracking until there is a phrase, then says if it isn't working.

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One of the five main screens: title and actions on top, the floating bar below.
+/// One of the three main screens: title and actions on top, the floating bar below.
 struct Screen<Title: View, Actions: View, Content: View>: View {
     let refresh: () async -> Void
     @ViewBuilder let title: Title
@@ -40,30 +40,36 @@ struct Screen<Title: View, Actions: View, Content: View>: View {
 }
 
 enum AppTab: String, CaseIterable {
-    case overview, live, rankings, sites, settings
+    case sites, rankings, activity
     var title: String { rawValue.capitalized }
     var icon: String {
         switch self {
-        case .overview: "chart.xyaxis.line"
-        case .live: "dot.radiowaves.left.and.right"
-        case .rankings: "list.number"
         case .sites: "globe"
-        case .settings: "gearshape.fill"
+        case .rankings: "list.number"
+        case .activity: "bell.fill"
         }
     }
+    /// What was saved, or Sites when it names a tab that no longer exists.
+    init(saved: String) { self = AppTab(rawValue: saved) ?? .sites }
 }
 
-private struct FloatingBar: View {
-    @AppStorage("tab") private var tab = AppTab.overview.rawValue
+struct FloatingBar: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage("tab") private var saved = AppTab.sites.rawValue
 
     var body: some View {
-        HStack(spacing: 2) {
+        let tab = AppTab(saved: saved)
+        HStack(spacing: 4) {
             ForEach(AppTab.allCases, id: \.self) { t in
-                let on = tab == t.rawValue
-                Button { tab = t.rawValue } label: {
+                let on = tab == t
+                Button {
+                    // Tapping Sites from inside a site goes back to the list.
+                    if on, t == .sites { model.homeTaps += 1 }
+                    saved = t.rawValue
+                } label: {
                     VStack(spacing: 4) {
                         Image(systemName: t.icon).font(.system(size: 20, weight: .semibold)).frame(height: 24)
-                        Text(t.title).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                        Text(t.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                     }
                     .foregroundStyle(on ? Color.black : Color.white.opacity(0.8))
                     .frame(maxWidth: .infinity, minHeight: 58)
@@ -79,11 +85,13 @@ private struct FloatingBar: View {
         .padding(6)
         .background(Color(rgb: 0x1C1C1E), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
-        .shadow(color: .black.opacity(0.6), radius: 24, y: 12)
-        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
-        .sensoryFeedback(.selection, trigger: tab)
+        .padding(.horizontal, Theme.gutter).padding(.top, 8).padding(.bottom, 6)
+        .sensoryFeedback(.selection, trigger: saved)
     }
 }
+
+/// Where a row leads.
+enum Route: Hashable { case site(UUID), keyword(UUID) }
 
 extension View {
     /// A page opened from a main screen: native back button, no floating bar.

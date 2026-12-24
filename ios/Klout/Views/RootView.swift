@@ -3,7 +3,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("tab") private var tab = AppTab.overview.rawValue
+    @AppStorage("tab") private var tab = AppTab.sites.rawValue
     @State private var adding = false
 
     var body: some View {
@@ -21,12 +21,10 @@ struct RootView: View {
             case .ready where model.sites.isEmpty:
                 WelcomeView { adding = true }
             case .ready:
-                TabView(selection: $tab) {
-                    OverviewView().tag(AppTab.overview.rawValue)
-                    LiveView().tag(AppTab.live.rawValue)
-                    RankingsView().tag(AppTab.rankings.rawValue)
-                    SitesView().tag(AppTab.sites.rawValue)
-                    SettingsView().tag(AppTab.settings.rawValue)
+                TabView(selection: Binding { AppTab(saved: tab) } set: { tab = $0.rawValue }) {
+                    SitesView().tag(AppTab.sites)
+                    RankingsView().tag(AppTab.rankings)
+                    ActivityView().tag(AppTab.activity)
                 }
             }
         }
@@ -82,28 +80,5 @@ private struct FailedView: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(Theme.background.ignoresSafeArea())
-    }
-}
-
-/// Chooses which site the figures cover.
-struct ScopeMenu: View {
-    @Environment(AppModel.self) private var model
-    var body: some View {
-        @Bindable var model = model
-        if model.sites.count > 1 {
-            Menu {
-                Picker("Website", selection: $model.siteID) {
-                    Text("All sites").tag(UUID?.none)
-                    ForEach(model.sites) { Text($0.name).tag(UUID?.some($0.id)) }
-                }
-            } label: {
-                // The site's name is on the page itself, so the title keeps its room.
-                Image(systemName: "globe").font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
-                    .frame(width: Theme.tap, height: Theme.tap)
-                    .background(Theme.raised, in: Circle())
-                    .overlay(Circle().strokeBorder(Theme.hairline, lineWidth: 1))
-            }
-            .accessibilityLabel("Website: \(model.scopeTitle)")
-        }
     }
 }

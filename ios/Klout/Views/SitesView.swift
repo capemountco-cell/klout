@@ -1,98 +1,238 @@
 import SwiftUI
 
+/// Every site on one screen: what just changed, the totals, then each site.
 struct SitesView: View {
     @Environment(AppModel.self) private var model
-    @State private var adding = false
-    @State private var path: [UUID] = []
+    @State private var path: [Route] = []
+    @State private var sheet: Sheet?
+    /// The figures for every site together. Kept apart from the model's, which
+    /// belong to whichever site is open.
+    @State private var all: Overview?
+
+    private enum Sheet: Identifiable { case add, settings; var id: Self { self } }
+    private struct Scope: Equatable { let site: UUID?; let period: Period; let count: Int }
 
     var body: some View {
         NavigationStack(path: $path) {
-            Screen(refresh: { await model.loadSites() }) {
-                Headline("Websites")
+            Screen(refresh: { await model.loadSites(); await model.loadOverview(); await model.loadRankings() }) {
+                Headline("Your sites")
             } actions: {
-                CircleButton(icon: "plus", label: "Add website") { adding = true }
-            } content: {
-                ForEach(model.sites) { s in
-                    NavigationLink(value: s.id) {
-                        HStack(spacing: 14) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(s.name).font(.title3.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                                if let d = s.domain, d != s.name { Text(d).font(.callout).foregroundStyle(Theme.secondary).lineLimit(1) }
-                                SiteStatus(site: s)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.right").font(.body.weight(.semibold)).foregroundStyle(Theme.secondary)
-                        }
-                        .frame(minHeight: 56)
-                        .panel()
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressableCard())
-                    .accessibilityIdentifier("siteRow")
+                CircleButton(icon: "gearshape", label: "Settings") { sheet = .settings }
+                CircleButton(icon: "plus", label: "Add website") { sheet = .add }
+            } content: { content }
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .site(let id): SitePage(id: id)
+                case .keyword(let id): KeywordView(id: id)
                 }
-                Button { adding = true } label: { Label("Add another website", systemImage: "plus") }
-                    .buttonStyle(PillButton(kind: .secondary)).padding(.top, 4)
             }
-            .navigationDestination(for: UUID.self) { SiteView(id: $0) }
+            .task(id: Scope(site: model.siteID, period: model.period, count: model.sites.count)) {
+                if model.siteID == nil { await model.loadOverview() }
+            }
             .task { await model.loadSites() }
-            .sheet(isPresented: $adding) { AddSiteSheet() }
-            // A site that was just added opens on its tracking snippet.
+            .task { await model.loadRankings() }
+            .sheet(item: $sheet) { which in
+                switch which {
+                case .add: AddSiteSheet()
+                case .settings: SettingsView()
+                }
+            }
+            .onChange(of: path, initial: true) { _, now in
+                var open: UUID?
+                if case .site(let id)? = now.first { open = id }
+                if model.siteID != open { model.siteID = open }
+            }
+            .onChange(of: model.overview?.loadedAt, initial: true) { _, _ in
+                if model.siteID == nil, let o = model.overview { all = o }
+            }
+            .onChange(of: model.period) { _, _ in all = nil }
+            // A deleted site's page closes with it.
+            .onChange(of: model.sites.map(\.id)) { _, ids in
+                if case .site(let id)? = path.first, !ids.contains(id) { path = [] }
+            }
+            .onChange(of: model.homeTaps) { _, _ in path = [] }
+            // A site that was just added opens on the code to paste.
             .onChange(of: model.openSite, initial: true) { _, id in
                 guard let id else { return }
-                path = [id]
+                path = [.site(id)]
                 model.openSite = nil
             }
         }
     }
+
+    @ViewBuilder private var content: some View {
+        @Bindable var model = model
+        if let a = model.alerts.first, a.createdAt.timeIntervalSinceNow > -48 * 3600 {
+            AlertLink(alert: a) { AlertRow(alert: a, chevron: true).panel(padding: 0) }.accessibilityIdentifier("latest")
+        }
+        if let error = model.overviewError { Notice(icon: "wifi.exclamationmark", text: error) }
+        HStack(alignment: .top, spacing: 0) {
+            figure("Visitors", all.map { Format.count($0.current.visitors) }, all.flatMap { $0.current.change(.visitors, from: $0.previous) })
+            figure("Revenue", all.map { Format.money(minor: Double($0.current.revenueMinor), currency: $0.currency, compact: true) }, all.flatMap { $0.current.change(.revenue, from: $0.previous) })
+            figure("Online now", model.siteID == nil ? model.online.map(Format.count) : nil, nil)
+        }
+        .panel(padding: 16)
+        HStack {
+            SectionTitle("Last \(model.period.rawValue) days")
+            Spacer(minLength: 8)
+            Menu {
+                Picker("Period", selection: $model.period) { ForEach(Period.allCases, id: \.self) { Text("Last \($0.rawValue) days").tag($0) } }
+            } label: {
+                HStack(spacing: 6) { Text("Change"); Image(systemName: "chevron.down").font(.footnote.weight(.semibold)) }
+                    .font(.body).foregroundStyle(Theme.ink).frame(minWidth: 44, minHeight: Theme.tap).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Change period")
+        }
+        .padding(.vertical, -8)
+        ForEach(model.sites) { s in
+            NavigationLink(value: Route.site(s.id)) { SiteCard(site: s, figures: figures(s)) }
+                .buttonStyle(PressableCard()).accessibilityIdentifier("siteRow")
+        }
+        if let all, all.mixedCurrency {
+            Text("Total revenue covers only your \(all.currency) sites.").font(.subheadline).foregroundStyle(Theme.secondary)
+        }
+    }
+
+    private func figures(_ s: Site) -> SiteFigures? {
+        guard let all else { return nil }
+        if let each = all.sites { return each.first { $0.siteId == s.id } }
+        return model.sites.count == 1 ? SiteFigures(siteId: s.id, points: all.points, current: all.current, previous: all.previous) : nil
+    }
+
+    private func figure(_ label: String, _ value: String?, _ change: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.subheadline).foregroundStyle(Theme.secondary)
+            Text(value ?? "–").font(.title3.weight(.semibold)).foregroundStyle(Theme.ink)
+            if let change {
+                Text(Format.change(change)).font(.subheadline.weight(.semibold)).foregroundStyle(change > 0 ? Theme.positive : change < 0 ? Theme.negative : Theme.secondary)
+            }
+        }
+        .monospacedDigit().oneLine()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
 }
 
+/// When the last visit was, in the fewest words.
 struct SiteStatus: View {
     let site: Site
     var body: some View {
-        let recent = site.lastEventAt.map { Date().timeIntervalSince($0) < 86_400 } ?? false
-        HStack(spacing: 10) {
-            Circle().fill(recent ? Theme.accent : Color.white.opacity(0.35)).frame(width: 10, height: 10)
-            Text(site.lastEventAt.map { "Last visit \($0.formatted(.relative(presentation: .named)))" } ?? "Waiting for the first visit")
-                .font(.callout).foregroundStyle(Theme.secondary)
+        let ago = site.lastEventAt.map { Date().timeIntervalSince($0) }
+        HStack(spacing: 7) {
+            Circle().fill(ago.map { $0 < 300 } == true ? Theme.positive : Color.white.opacity(0.35)).frame(width: 8, height: 8)
+            Text(ago.map { $0 < 300 ? "Online now" : "Last visit \(site.lastEventAt!.formatted(.relative(presentation: .named)))" } ?? "Waiting for the first visit")
+                .font(.subheadline).foregroundStyle(Theme.secondary).oneLine()
         }
     }
 }
 
-struct SiteView: View {
+/// Everything about one site, in four parts.
+struct SitePage: View {
     let id: UUID
+    @Environment(AppModel.self) private var model
+    @State private var part: Part?
+    @State private var editing = false
+
+    enum Part: String, CaseIterable { case traffic, google, live, setup; var title: String { rawValue.capitalized } }
+
+    var body: some View {
+        let site = model.sites.first { $0.id == id }
+        ScrollView {
+            // The figures on hand can still be the last site's for a moment.
+            if let site, let part, model.siteID == id {
+                Group {
+                    switch part {
+                    case .traffic: TrafficSection()
+                    case .google: GoogleSection(siteID: id)
+                    case .live: LiveSection()
+                    case .setup: SetupSection(site: site)
+                    }
+                }
+                .padding(.horizontal, Theme.gutter).padding(.top, 12).padding(.bottom, 24)
+            }
+        }
+        .id(part)
+        .refreshable { await model.loadSites(); await model.loadOverview(); await model.loadRankings() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 4) {
+                ForEach(Part.allCases, id: \.self) { p in
+                    let on = p == part
+                    Button { part = p } label: {
+                        Text(p.title).font(.subheadline.weight(.semibold)).foregroundStyle(on ? Color.black : Color.white.opacity(0.8)).oneLine()
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(on ? Color.white : .clear, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(PressableCard())
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .accessibilityIdentifier("part-\(p.rawValue)")
+                }
+            }
+            .padding(4).background(Color(rgb: 0x1C1C1E), in: Capsule())
+            .sensoryFeedback(.selection, trigger: part)
+            .padding(.horizontal, Theme.gutter).padding(.vertical, 8)
+            .background(Color.black)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { FloatingBar() }
+        .detailPage(site?.name ?? "Website")
+        .toolbar {
+            if part == .setup {
+                Button("Edit") { editing = true }.font(.body.weight(.semibold)).frame(minWidth: 44, minHeight: 44)
+            } else if let online = model.online, model.siteID == id {
+                Button { part = .live } label: {
+                    HStack(spacing: 7) {
+                        Circle().fill(online > 0 ? Theme.positive : Color.white.opacity(0.35)).frame(width: 9, height: 9)
+                        Text("\(Format.count(online)) online").monospacedDigit()
+                    }
+                    .font(.subheadline.weight(.medium)).foregroundStyle(online > 0 ? Theme.positive : Theme.secondary).frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityIdentifier("online")
+            }
+        }
+        .sheet(isPresented: $editing) { AddSiteSheet(editing: site) }
+        .onAppear { if part == nil { part = site?.lastEventAt == nil ? .setup : .traffic } }
+    }
+}
+
+/// The code to paste, goals, posts and sales.
+struct SetupSection: View {
+    let site: Site
+    private var id: UUID { site.id }
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var goals: [Goal] = []
     @State private var sheet: Sheet?
     @State private var confirming: Confirm?
     @State private var secret: String?
-    @State private var checking = false
     @State private var error: String?
 
-    private enum Sheet: Identifiable { case edit, goal, follow; var id: Self { self } }
+    private enum Sheet: Identifiable { case goal, follow; var id: Self { self } }
     private enum Confirm { case delete, secret }
 
     var body: some View {
-        ScrollView {
-            if let s = model.sites.first(where: { $0.id == id }) {
-                VStack(alignment: .leading, spacing: 16) { content(s) }.padding(Theme.gutter)
+        VStack(alignment: .leading, spacing: 16) { content(site) }
+            .task { await loadGoals() }
+            .task { await model.loadTerms() }
+            // Until the first visit, look for it without being asked.
+            .task(id: site.lastEventAt == nil) {
+                while site.lastEventAt == nil, !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(5))
+                    if !Task.isCancelled { await model.loadSites() }
+                }
             }
-        }
-        .detailPage(model.sites.first { $0.id == id }?.name ?? "Website")
-        .toolbar { Button("Edit") { sheet = .edit }.font(.body.weight(.semibold)).frame(minWidth: 44, minHeight: 44) }
-        .task { await loadGoals() }
-        .task { await model.loadTerms() }
-        .sheet(item: $sheet) { which in
-            switch which {
-            case .edit: AddSiteSheet(editing: model.sites.first { $0.id == id })
-            case .goal: AddGoalSheet(siteID: id) { await loadGoals() }
-            case .follow: FollowSheet(siteID: id)
+            .sheet(item: $sheet) { which in
+                switch which {
+                case .goal: AddGoalSheet(siteID: id) { await loadGoals() }
+                case .follow: FollowSheet(siteID: id)
+                }
             }
-        }
-        .errorAlert($error)
+            .errorAlert($error)
     }
 
     private func loadGoals() async {
+        #if DEBUG
+        if Demo.on { return }
+        #endif
         do {
             goals = try await Backend.shared.select("klout_goals", [
                 "select": "id,name,klout_goal_rules(match_type,operator,value)", "site_id": "eq.\(id.uuidString.lowercased())", "order": "created_at.asc",
@@ -101,25 +241,36 @@ struct SiteView: View {
     }
 
     @ViewBuilder private func content(_ s: Site) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            SiteStatus(site: s)
+        if let last = s.lastEventAt {
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark").font(.body.weight(.bold)).foregroundStyle(Theme.positive).frame(width: 28)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Klout is working").font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                    Text("Last visit \(last.formatted(.relative(presentation: .named)))").font(.callout).foregroundStyle(Theme.secondary)
+                }
+            }
+            .panel(padding: 16).accessibilityElement(children: .combine).accessibilityIdentifier("working")
             if let key = s.trackingKey {
-                Headline(s.lastEventAt == nil ? "Paste this into your site" : "Tracking snippet")
-                Text("It goes inside the <head> of every page. Then open your site and check for a visit.")
-                    .font(.body).foregroundStyle(Theme.secondary)
-                CodeBlock(text: Snippet.html(key: key), primary: s.lastEventAt == nil)
+                Fold(title: "Your code", detail: "Goes inside the <head> of every page", id: "fold-code") { CodeBlock(text: Snippet.html(key: key)) }
             }
-            Button(checking ? "Checking…" : "Check for visits") {
-                checking = true
-                Task { await model.loadSites(); checking = false }
+        } else if let key = s.trackingKey {
+            Headline("Paste this into your site")
+            Text("It goes inside the <head> of every page.").font(.body).foregroundStyle(Theme.secondary)
+            CodeBlock(text: Snippet.html(key: key), primary: true)
+            ShareLink(item: "Please add this inside the <head> of every page on \(s.domain ?? s.name):\n\n\(Snippet.html(key: key))") { Text("Send to my developer") }
+                .buttonStyle(PillButton(kind: .secondary))
+            HStack(spacing: 14) {
+                ProgressView().tint(.white)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Waiting for your first visit").font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                    Text("Open \(s.domain ?? "your site") once the code is in.").font(.callout).foregroundStyle(Theme.secondary)
+                }
             }
-            .buttonStyle(PillButton(kind: .secondary)).disabled(checking)
+            .panel(padding: 16).accessibilityElement(children: .combine)
         }
-        .panel()
 
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("Goals")
-            Text("Count visits to a page like /thank-you, or a custom event.").font(.callout).foregroundStyle(Theme.secondary)
+        let terms = model.terms.filter { $0.siteId == id }
+        Fold(title: "Goals", detail: goals.isEmpty ? "Count visits to a page like /thank-you" : goals.map(\.name).joined(separator: ", "), id: "fold-goals") {
             ForEach(goals) { g in
                 Hairline()
                 HStack(spacing: 12) {
@@ -138,12 +289,8 @@ struct SiteView: View {
             }
             Button { sheet = .goal } label: { Label("Add a goal", systemImage: "plus") }.buttonStyle(PillButton(kind: .secondary)).padding(.top, 4)
         }
-        .panel()
-
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("Posts on X")
-            Text("Klout looks for these phrases every hour and puts the posts on your chart.").font(.callout).foregroundStyle(Theme.secondary)
-            ForEach(model.terms.filter { $0.siteId == id }) { t in
+        Fold(title: "Posts on X", detail: terms.isEmpty ? "See who's posting about you" : "Following " + terms.map(\.term).joined(separator: ", "), id: "fold-posts") {
+            ForEach(terms) { t in
                 Hairline()
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -160,10 +307,7 @@ struct SiteView: View {
             }
             Button { sheet = .follow } label: { Label("Follow a phrase", systemImage: "plus") }.buttonStyle(PillButton(kind: .secondary)).padding(.top, 4)
         }
-        .panel()
-
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("Sales")
+        Fold(title: "Sales", detail: "Connect your checkout", id: "fold-sales") {
             Text("Send each sale from your server or checkout webhook. Amounts are in the smallest unit, so 4900 is \(Format.money(minor: 4900, currency: s.currency)).")
                 .font(.callout).foregroundStyle(Theme.secondary)
             if let key = s.trackingKey { CodeBlock(text: Snippet.purchase(key: key, currency: s.currency)) }
@@ -174,7 +318,6 @@ struct SiteView: View {
                 Button("Create a new secret") { confirming = .secret }.buttonStyle(PillButton(kind: .secondary))
             }
         }
-        .panel()
         .confirmationDialog("Create a new secret?", isPresented: isConfirming(.secret), titleVisibility: .visible) {
             Button("Create secret") {
                 Task { do { secret = try await Backend.shared.newRevenueSecret(site: id) } catch { self.error = AppModel.text(error) } }
@@ -220,7 +363,7 @@ struct AddSiteSheet: View {
     var editing: Site?
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("tab") private var tab = AppTab.overview.rawValue
+    @AppStorage("tab") private var tab = AppTab.sites.rawValue
     @State private var domain = ""
     @State private var name = ""
     @State private var currency = Locale.current.currency?.identifier ?? "USD"
@@ -233,14 +376,15 @@ struct AddSiteSheet: View {
 
     var body: some View {
         FormSheet(title: editing == nil ? "Add a website" : "Edit website",
-                  detail: "Visits count from this domain and its subdomains.",
-                  action: editing == nil ? "Add website" : "Save changes", enabled: host != nil, busy: busy, submit: save) {
+                  detail: editing == nil ? "Next, you get one line of code to paste into your site." : "Visits count from this domain and its subdomains.",
+                  action: editing == nil ? "Continue" : "Save changes", enabled: host != nil, busy: busy, submit: save) {
             GlassField(label: "Domain", prompt: "xtube.fit", text: $domain, id: "domain")
                 .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .submitLabel(.done).onSubmit { if editing == nil { save() } }
-            GlassField(label: "Name, optional", prompt: "Shown in the app", text: $name, id: "siteName")
-            PickRow(label: "Currency", options: Self.currencies, selection: $currency)
-                .padding(.horizontal, 20).panel(padding: 0)
+            Fold(title: "More options", detail: "Name and currency", id: "moreOptions") {
+                GlassField(label: "Name", prompt: "Shown in the app", text: $name, id: "siteName")
+                PickRow(label: "Currency", options: Self.currencies, selection: $currency)
+            }
         }
         .onAppear {
             if let editing, domain.isEmpty { (domain, name, currency) = (editing.domain ?? "", editing.name, editing.currency) }

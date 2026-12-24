@@ -22,10 +22,9 @@ struct RankingsView: View {
                     list
                 }
             }
-            .navigationDestination(for: UUID.self) { KeywordView(id: $0) }
+            .navigationDestination(for: Route.self) { if case .keyword(let id) = $0 { KeywordView(id: id) } }
             .sheet(isPresented: $adding) { AddKeywordSheet() }
             .task { await model.loadRankings() }
-            .onReceive(NotificationCenter.default.publisher(for: NotificationHandler.opened)) { _ in Task { await model.loadRankings() } }
         }
     }
 
@@ -44,21 +43,6 @@ struct RankingsView: View {
             .buttonStyle(PressableCard()).accessibilityIdentifier("toggleAll")
         }
         ForEach(groups) { group($0) }
-        if !model.alerts.isEmpty {
-            SectionTitle("Recent changes").padding(.top, 16)
-            VStack(alignment: .leading, spacing: 16) {
-                ForEach(model.alerts) { a in
-                    if a.id != model.alerts.first?.id { Hairline() }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(a.keyword.keyword).font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
-                        Text(a.message).font(.callout).foregroundStyle(Theme.ink)
-                        Text(a.createdAt, format: .relative(presentation: .named)).font(.subheadline).foregroundStyle(Theme.secondary)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .panel()
-        }
     }
 
     // MARK: Websites
@@ -78,7 +62,7 @@ struct RankingsView: View {
             if open {
                 ForEach(g.keywords) { k in
                     Hairline()
-                    NavigationLink(value: k.id) { row(k) }
+                    NavigationLink(value: Route.keyword(k.id)) { KeywordRow(keyword: k) }
                         .buttonStyle(PressableCard())
                         .accessibilityIdentifier("keywordRow")
                 }
@@ -111,8 +95,14 @@ struct RankingsView: View {
         .padding(18).frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
         .contentShape(Rectangle())
     }
+}
 
-    private func row(_ k: Keyword) -> some View {
+struct KeywordRow: View {
+    let keyword: Keyword
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let k = keyword
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(k.keyword).font(.body.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(2).multilineTextAlignment(.leading)
@@ -138,6 +128,37 @@ struct RankingsView: View {
         .frame(maxWidth: .infinity, minHeight: 76)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// One site's keywords, on its own page.
+struct GoogleSection: View {
+    let siteID: UUID
+    @Environment(AppModel.self) private var model
+    @State private var adding = false
+
+    var body: some View {
+        let mine = model.keywords.filter { $0.siteId == siteID }
+        VStack(alignment: .leading, spacing: 16) {
+            if model.searchKeyMissing { Notice(icon: "key", text: "Rank checks start once the Serper key is added on the server.") }
+            if let error = model.rankingsError { Notice(icon: "exclamationmark.triangle", text: error) }
+            if mine.isEmpty {
+                Text("Pick something people search for. Klout checks where this site comes up in Google and tells you when it moves.")
+                    .font(.body).foregroundStyle(Theme.secondary)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(mine) { k in
+                        if k.id != mine.first?.id { Hairline() }
+                        NavigationLink(value: Route.keyword(k.id)) { KeywordRow(keyword: k) }
+                            .buttonStyle(PressableCard()).accessibilityIdentifier("keywordRow")
+                    }
+                }
+                .panel(padding: 0)
+            }
+            Button("Track a keyword") { adding = true }.buttonStyle(PillButton(kind: mine.isEmpty ? .primary : .secondary))
+        }
+        .sheet(isPresented: $adding) { AddKeywordSheet() }
+        .task { await model.loadRankings() }
     }
 }
 
@@ -443,6 +464,7 @@ struct AddKeywordSheet: View {
     private static let languages: [(value: String, label: String)] = ["ar", "da", "de", "en", "es", "fi", "fr", "hi", "id", "it", "ja", "ko", "nl", "no", "pl", "pt", "ru", "sv", "th", "tr", "uk", "vi", "zh"]
         .map { ($0, Locale.current.localizedString(forLanguageCode: $0) ?? $0) }
 
+    private static func name(_ value: String, in all: [(value: String, label: String)]) -> String { all.first { $0.value == value }?.label ?? value }
     private var site: Site? { model.sites.first { $0.id == siteID } }
     private var domain: String? { site?.domain.flatMap(Host.normalize) }
     private var trimmed: String { keyword.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -450,30 +472,25 @@ struct AddKeywordSheet: View {
     var body: some View {
         FormSheet(title: "Track a keyword", action: "Start tracking",
                   enabled: !trimmed.isEmpty && trimmed.count <= 120 && domain != nil, busy: busy, submit: save) {
-            GlassField(label: "Keyword", prompt: "xtube", text: $keyword, id: "keyword")
+            GlassField(label: "What people search for", prompt: "xtube", text: $keyword, id: "keyword")
                 .textInputAutocapitalization(.never).submitLabel(.done)
+            PickRow(label: "Website", options: model.sites.map { (UUID?.some($0.id), $0.name) }, selection: $siteID)
+                .padding(.horizontal, 20).panel(padding: 0)
+            if site != nil, domain == nil { Notice(icon: "globe", text: "This site has no domain. Add one with Edit, on its Setup page.") }
             VStack(alignment: .leading, spacing: 6) {
-                Toggle(isOn: $boost) { Text("Check every 3 hours").font(.title3.weight(.semibold)).foregroundStyle(Theme.ink) }
+                Toggle(isOn: $boost) { Text("Just launched?").font(.body.weight(.semibold)).foregroundStyle(Theme.ink) }
                     .toggleStyle(RowToggle()).accessibilityIdentifier("boostNew")
-                Text("For newly launched sites. Runs for 72 hours, then goes back to once a day. Uses about 50 to 120 Serper credits a day.")
+                Text("Checks every 3 hours for 72 hours, then once a day. Uses about 50 to 120 Serper credits a day.")
                     .font(.callout).foregroundStyle(Theme.secondary)
             }
             .panel()
-            VStack(spacing: 0) {
-                PickRow(label: "Website", options: model.sites.map { (UUID?.some($0.id), $0.name) }, selection: $siteID)
-                Hairline()
+            Fold(title: "More options", detail: "\(Self.name(country, in: Self.countries)) · \(Self.name(language, in: Self.languages)) · alert at \(threshold) \(threshold == 1 ? "place" : "places")", id: "moreOptions") {
                 PickRow(label: "Country", options: Self.countries, selection: $country)
                 Hairline()
                 PickRow(label: "Language", options: Self.languages, selection: $language)
-            }
-            .padding(.horizontal, 20)
-            .panel(padding: 0)
-            if site != nil, domain == nil { Notice(icon: "globe", text: "This site has no domain. Add one on its page first.") }
-            VStack(alignment: .leading, spacing: 6) {
+                Hairline()
                 BigStepper(title: "Alert me when it moves \(threshold) \(threshold == 1 ? "place" : "places") or more", value: $threshold, range: 1...30)
-                Text("Small moves happen every day. 3 places keeps the noise down.").font(.callout).foregroundStyle(Theme.secondary)
             }
-            .panel()
         }
         .onAppear {
             siteID = siteID ?? model.siteID ?? model.sites.first?.id

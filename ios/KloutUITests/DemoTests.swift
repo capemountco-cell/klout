@@ -8,7 +8,7 @@ final class DemoTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = true
         app = XCUIApplication()
-        app.launchArguments = ["-demo", "-tab", "overview", "-metric", "visitors", "-period", "30", "-closedDomains", ""]
+        app.launchArguments = ["-demo", "-tab", "sites", "-metric", "visitors", "-period", "30", "-closedDomains", ""]
     }
 
     private func shot(_ name: String) {
@@ -16,6 +16,16 @@ final class DemoTests: XCTestCase {
         a.name = name
         a.lifetime = .keepAlways
         add(a)
+    }
+
+    /// Opens the first site, on its traffic.
+    private func openSite() -> XCUIElement {
+        let row = app.buttons["siteRow"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        row.tap()
+        let chart = app.descendants(matching: .any)["chart"].firstMatch
+        XCTAssertTrue(chart.waitForExistence(timeout: 15))
+        return chart
     }
 
     private func checkTargets(_ screen: String) {
@@ -29,10 +39,10 @@ final class DemoTests: XCTestCase {
 
     func testScreens() {
         app.launch()
-        let chart = app.descendants(matching: .any)["chart"].firstMatch
-        XCTAssertTrue(chart.waitForExistence(timeout: 30))
-        shot("demo-01-overview")
-        checkTargets("Overview")
+        XCTAssertTrue(app.buttons["latest"].waitForExistence(timeout: 30), "the newest change is on top")
+        let chart = openSite()
+        shot("demo-01-traffic")
+        checkTargets("Traffic")
 
         let day = app.descendants(matching: .any)["pickedDay"].firstMatch
         for _ in 0..<4 where !(day.exists && day.isHittable) { app.swipeUp(velocity: .slow) }
@@ -61,15 +71,42 @@ final class DemoTests: XCTestCase {
         shot("demo-03-posts")
         checkTargets("Posts")
 
+        // The other parts of the same page.
+        app.buttons["part-google"].tap()
+        XCTAssertTrue(app.buttons["keywordRow"].firstMatch.waitForExistence(timeout: 10))
+        shot("demo-04a-google")
+        checkTargets("Google")
+        app.buttons["part-setup"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["working"].firstMatch.waitForExistence(timeout: 10))
+        shot("demo-04b-setup")
+        app.buttons["fold-sales"].tap()
+        XCTAssertTrue(app.buttons["Create a new secret"].waitForExistence(timeout: 5), "a section opens")
+        checkTargets("Setup")
+
         app.buttons["tab-rankings"].tap()
         XCTAssertTrue(app.buttons["keywordRow"].firstMatch.waitForExistence(timeout: 10))
         shot("demo-04-rankings")
         checkTargets("Rankings")
+        app.buttons["Add keyword"].tap()
+        let more = app.buttons["moreOptions"]
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        shot("demo-04c-add-keyword")
+        checkTargets("Add keyword")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(more.waitForNonExistence(timeout: 10))
+
+        app.buttons["tab-activity"].tap()
+        XCTAssertTrue(app.buttons["alert"].firstMatch.waitForExistence(timeout: 10))
+        shot("demo-04d-activity")
+        checkTargets("Activity")
         app.buttons["tab-sites"].tap()
-        XCTAssertTrue(app.buttons["siteRow"].firstMatch.waitForExistence(timeout: 10), "the tabs still work")
+        XCTAssertTrue(app.buttons["part-setup"].waitForExistence(timeout: 10), "the site is still open")
+        app.buttons["tab-sites"].tap()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10), "a second tap goes back to every site")
         shot("demo-05-sites")
         checkTargets("Sites")
-        app.buttons["tab-settings"].tap()
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.switches["notify"].firstMatch.waitForExistence(timeout: 10))
         shot("demo-06-settings")
         checkTargets("Settings")
     }
@@ -77,24 +114,24 @@ final class DemoTests: XCTestCase {
     func testAllSites() {
         app.launchArguments.append("-demo-sites")
         app.launch()
-        let card = app.buttons["siteCard"].firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: 30))
-        XCTAssertEqual(app.buttons.matching(identifier: "siteCard").count, 3)
+        let row = app.buttons["siteRow"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 30))
         shot("demo-09-all-sites")
         checkTargets("All sites")
-        card.tap()
-        let back = app.buttons["allSites"]
-        XCTAssertTrue(back.waitForExistence(timeout: 10), "a card opens its site")
+        _ = openSite()
         shot("demo-10-one-site")
         checkTargets("One site")
-        back.tap()
-        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+        for _ in 0..<4 { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'siteRow' AND label CONTAINS 'a-much-longer'")).firstMatch.isHittable, "the last site can be reached")
+        shot("demo-10b-all-sites-end")
     }
 
     func testInsights() {
         app.launch()
         let card = app.buttons["insight"].firstMatch
-        XCTAssertTrue(app.descendants(matching: .any)["chart"].firstMatch.waitForExistence(timeout: 30))
+        _ = openSite()
         for _ in 0..<8 where !(card.exists && card.isHittable) { app.swipeUp(velocity: .slow) }
         app.swipeUp(velocity: .slow)
         shot("demo-11-insights")
@@ -167,16 +204,18 @@ final class DemoTests: XCTestCase {
     }
 
     func testOtherNumbers() {
-        app.launchArguments = ["-demo", "-tab", "overview", "-metric", "revenue", "-period", "7"]
+        app.launchArguments = ["-demo", "-tab", "sites", "-metric", "revenue", "-period", "7"]
         app.launch()
-        XCTAssertTrue(app.descendants(matching: .any)["chart"].firstMatch.waitForExistence(timeout: 30))
+        _ = openSite()
         shot("demo-07-revenue-week")
     }
 
     func testLargeText() {
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         app.launch()
-        XCTAssertTrue(app.descendants(matching: .any)["chart"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["siteRow"].firstMatch.waitForExistence(timeout: 30))
+        shot("demo-08a-large-text-sites")
+        _ = openSite()
         shot("demo-08-large-text")
         checkTargets("Large text")
     }

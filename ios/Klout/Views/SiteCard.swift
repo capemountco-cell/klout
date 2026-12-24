@@ -1,33 +1,45 @@
 import SwiftUI
 
-/// One site at a glance: its visitors as a line, its revenue as bars.
+/// One site at a glance: who's there, its visitors as a line, its revenue as bars.
 struct SiteCard: View {
     let site: Site
-    let figures: SiteFigures
+    /// nil while the numbers load.
+    let figures: SiteFigures?
 
     var body: some View {
-        let f = figures.current, change = f.change(.visitors, from: figures.previous)
+        let change = figures.flatMap { $0.current.change(.visitors, from: $0.previous) }
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 SiteIcon(domain: site.domain, name: site.name)
-                Text(site.name).font(.title3.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(site.name).font(.body.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
+                    SiteStatus(site: site)
+                }
                 Spacer(minLength: 4)
-                if let change {
-                    Text(Format.change(change)).font(.subheadline.weight(.semibold)).monospacedDigit()
-                        .foregroundStyle(change > 0 ? Theme.positive : change < 0 ? Theme.negative : Theme.secondary)
-                        .accessibilityLabel("\(Format.change(change)) vs. the period before")
+                if let f = figures?.current {
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Text(Format.count(f.visitors)).font(.title3.weight(.semibold)).foregroundStyle(Theme.ink)
+                            .accessibilityLabel("\(Format.count(f.visitors)) visitors")
+                        if let change {
+                            Text(Format.change(change)).font(.subheadline.weight(.semibold))
+                                .foregroundStyle(change > 0 ? Theme.positive : change < 0 ? Theme.negative : Theme.secondary)
+                                .accessibilityLabel("\(Format.change(change)) vs. the period before")
+                        }
+                    }
+                    .monospacedDigit().fixedSize()
                 }
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
             }
-            Sparkline(visitors: figures.points.map { Double($0.visitors) }, revenue: figures.points.map { Double($0.revenueMinor) })
-                .accessibilityHidden(true)
-            (Text(Format.count(f.visitors)).fontWeight(.semibold).foregroundStyle(Theme.ink) + Text(f.visitors == 1 ? " visitor" : " visitors")
-                + (f.revenueMinor > 0
-                    ? Text("  ·  ") + Text(Format.money(minor: Double(f.revenueMinor), currency: site.currency, compact: true)).fontWeight(.semibold).foregroundStyle(Theme.ink) + Text(" revenue")
-                    : Text("")))
-                .font(.callout).monospacedDigit().foregroundStyle(Theme.secondary)
+            if let figures, figures.current.visitors > 0 {
+                Sparkline(visitors: figures.points.map { Double($0.visitors) }, revenue: figures.points.map { Double($0.revenueMinor) })
+                    .accessibilityHidden(true)
+                if figures.current.revenueMinor > 0 {
+                    Text("\(Text(Format.money(minor: Double(figures.current.revenueMinor), currency: site.currency, compact: true)).fontWeight(.semibold).foregroundStyle(Theme.ink)) revenue")
+                        .font(.subheadline).monospacedDigit().foregroundStyle(Theme.secondary)
+                }
+            }
         }
-        .panel(padding: 18)
+        .panel(padding: 16)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -54,13 +66,13 @@ private struct Sparkline: View {
     let visitors: [Double]
     let revenue: [Double]
 
-    static func height(_ sold: Bool) -> CGFloat { sold ? 100 : 72 }
+    static func height(_ sold: Bool) -> CGFloat { sold ? 64 : 40 }
 
     var body: some View {
         let sold = revenue.contains { $0 > 0 }
         Canvas { context, size in
             guard visitors.count > 1 else { return }
-            let floor: CGFloat = 72
+            let floor: CGFloat = 40
             let spacing = size.width / CGFloat(visitors.count - 1)
             let bar = min(max(spacing * 0.62, 2), 10)
             let inset = sold ? max(bar / 2, 4) : 4

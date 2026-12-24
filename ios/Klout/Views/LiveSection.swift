@@ -1,7 +1,8 @@
 import Charts
 import SwiftUI
 
-struct LiveView: View {
+/// Who is on the site right now.
+struct LiveSection: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     @State private var live: LiveSnapshot?
@@ -10,27 +11,21 @@ struct LiveView: View {
     @State private var failure: FeedItem?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private struct Key: Equatable { let site: UUID?; let active: Bool; let count: Int }
+    private struct Key: Equatable { let site: UUID?; let active: Bool }
 
     var body: some View {
-        NavigationStack {
-            Screen(refresh: { await load() }) {
-                if let live { title(live) } else { Headline("Live") }
-            } actions: {
-                ScopeMenu()
-            } content: {
-                if let error { Notice(icon: "wifi.exclamationmark", text: error) }
-                if let live { content(live) } else if error == nil {
-                    ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, minHeight: 320)
-                }
+        VStack(alignment: .leading, spacing: 16) {
+            if let error { Notice(icon: "wifi.exclamationmark", text: error) }
+            if let live { content(live) } else if error == nil {
+                ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, minHeight: 320)
             }
-            .sheet(item: $failure) { ErrorSheet(item: $0) }
-            .task(id: Key(site: model.siteID, active: scenePhase == .active, count: model.sites.count)) {
-                guard scenePhase == .active else { return }
-                while !Task.isCancelled {
-                    await load()
-                    try? await Task.sleep(for: .seconds(10))
-                }
+        }
+        .sheet(item: $failure) { ErrorSheet(item: $0) }
+        .task(id: Key(site: model.siteID, active: scenePhase == .active)) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await load()
+                try? await Task.sleep(for: .seconds(10))
             }
         }
     }
@@ -68,7 +63,10 @@ struct LiveView: View {
     }
 
     @ViewBuilder private func content(_ l: LiveSnapshot) -> some View {
-        Text("Seen in the last 5 minutes" + (model.sites.count > 1 ? " on \(model.scopeTitle)" : "")).font(.callout).foregroundStyle(Theme.secondary)
+        VStack(alignment: .leading, spacing: 4) {
+            title(l)
+            Text("Seen in the last 5 minutes").font(.callout).foregroundStyle(Theme.secondary)
+        }
 
         VStack(alignment: .leading, spacing: 14) {
             SectionTitle("Last 30 minutes")

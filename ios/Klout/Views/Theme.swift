@@ -137,6 +137,41 @@ struct LabeledRow: View {
     }
 }
 
+/// A panel that shows its title until it's tapped, so a page starts short.
+struct Fold<Content: View>: View {
+    let title: String
+    let detail: String
+    let id: String
+    @ViewBuilder let content: Content
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(.snappy) { open.toggle() } } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                        Text(detail).font(.callout).foregroundStyle(Theme.secondary)
+                    }
+                    .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.down").font(.body.weight(.semibold)).foregroundStyle(Theme.secondary)
+                        .rotationEffect(.degrees(open ? 180 : 0)).frame(width: 28)
+                }
+                .padding(.horizontal, 20).padding(.vertical, 14)
+                .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableCard())
+            .accessibilityElement(children: .combine)
+            .accessibilityValue(open ? "Open" : "Closed")
+            .accessibilityIdentifier(id)
+            if open { VStack(alignment: .leading, spacing: 12) { content }.padding(.horizontal, 20).padding(.bottom, 20) }
+        }
+        .panel(padding: 0)
+    }
+}
+
 struct Hairline: View {
     var body: some View { Rectangle().fill(Theme.hairline).frame(height: 1) }
 }

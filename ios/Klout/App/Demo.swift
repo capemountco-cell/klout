@@ -79,6 +79,10 @@ enum Demo {
                 boostUntil: boost ? Date().addingTimeInterval(200_000) : nil, compared: compared, rankedPosition: now ?? before, rankedAt: Date().addingTimeInterval(now == nil ? -10_800 : 0))
     }
 
+    static let alerts: [RankAlert] = [("up", 14, 8, "xtube", 0.4), ("dropped", 97, nil, "stretching for beginners", 1), ("entered", nil, 64, "home workout app", 27)].enumerated().map { i, a in
+        RankAlert(id: 9 - i, kind: a.0, fromPosition: a.1, toPosition: a.2, createdAt: Date().addingTimeInterval(-a.4 * 3600), keyword: .init(keyword: a.3, domain: "xtube.fit"))
+    }
+
     /// A position that comes and goes, checked every 3 hours.
     static let checks: [RankCheck] = [34, nil, nil, 31, 30, nil, 27, 29, nil, nil, 24, nil].enumerated().map { i, p in
         RankCheck(id: i, position: p, depth: 80, checkedAt: Date().addingTimeInterval(Double(i - 11) * 10_800), seenIn: p == nil ? 0 : nil, searches: p == nil ? 6 : nil)

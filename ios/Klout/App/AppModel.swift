@@ -19,6 +19,8 @@ final class AppModel {
 
     /// Set after adding a site, so the Sites tab opens it.
     var openSite: UUID?
+    /// Goes up each time Sites is tapped while it's already showing.
+    var homeTaps = 0
 
     private(set) var overview: Overview?
     private(set) var overviewError: String?
@@ -56,7 +58,6 @@ final class AppModel {
     }
 
     var selectedSites: [Site] { siteID.flatMap { id in sites.first { $0.id == id } }.map { [$0] } ?? sites }
-    var scopeTitle: String { selectedSites.count == 1 ? selectedSites[0].name : "All sites" }
     /// Money is shown in the selected site's currency, or the most common one.
     var currency: String {
         let all = selectedSites.map(\.currency)
@@ -131,6 +132,7 @@ final class AppModel {
             overviewKey = key
             overview = DiskCache.load(key)
             mentionDays = []
+            online = nil
         }
         if insightScope != siteID { (insightScope, insightDays, insights) = (siteID, nil, []) }
         // Extras: the figures don't wait for them, or fail with them.
@@ -196,7 +198,7 @@ final class AppModel {
             do { id = try await backend.pageSite(sites: scope, path: path) } catch { pageError = Self.text(error); return }
         }
         guard let url = PageLink.url(domain: scope.first { $0.id == id }?.domain, path: path) else {
-            pageError = "Klout doesn't know this page's web address. Check the website's domain under Sites."
+            pageError = "Klout doesn't know this page's web address. Check the domain on the site's Setup page."
             return
         }
         page = OpenPage(url: url)
@@ -243,7 +245,7 @@ final class AppModel {
 
     func loadRankings() async {
         #if DEBUG
-        if Demo.on { (keywords, rankingsLoaded) = (Demo.keywords, true); return }
+        if Demo.on { (keywords, alerts, rankingsLoaded) = (Demo.keywords, Demo.alerts, true); return }
         #endif
         do {
             async let k = backend.keywords()
