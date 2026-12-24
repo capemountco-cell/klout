@@ -87,8 +87,15 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(app.buttons["Create a new secret"].waitForExistence(timeout: 5), "a section opens")
         checkTargets("Setup")
 
-        app.buttons["tab-rankings"].tap()
-        XCTAssertTrue(app.buttons["keywordRow"].firstMatch.waitForExistence(timeout: 10))
+        // The code box is behind the bar here. It once took the bar's taps.
+        for round in 1...3 {
+            app.buttons["tab-rankings"].tap()
+            XCTAssertTrue(app.buttons["keywordRow"].firstMatch.waitForExistence(timeout: 10), "Rankings opens over the code box, round \(round)")
+            if round < 3 {
+                app.buttons["tab-sites"].tap()
+                XCTAssertTrue(app.buttons["fold-sales"].waitForExistence(timeout: 10), "Setup is still open, round \(round)")
+            }
+        }
         shot("demo-04-rankings")
         checkTargets("Rankings")
         app.buttons["Add keyword"].tap()

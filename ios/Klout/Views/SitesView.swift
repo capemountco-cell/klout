@@ -346,7 +346,8 @@ struct CodeBlock: View {
     @State private var copied = false
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(text).font(.subheadline.monospaced()).foregroundStyle(Theme.ink).textSelection(.enabled)
+            // Not selectable: iOS's selection layer takes taps meant for the bar when this scrolls behind it.
+            Text(text).font(.subheadline.monospaced()).foregroundStyle(Theme.ink)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(16)
                 .background(Color.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
