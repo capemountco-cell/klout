@@ -206,7 +206,7 @@ struct AddSiteSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Domain, e.g. example.com", text: $domain)
+                    TextField("Domain, e.g. xtube.fit", text: $domain)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("domain")
                     TextField("Name (optional)", text: $name).accessibilityIdentifier("siteName")
                 } footer: { Text("Visits count from this domain and its subdomains.") }

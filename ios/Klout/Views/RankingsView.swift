@@ -292,7 +292,7 @@ struct AddKeywordSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Keyword, e.g. handmade candles", text: $keyword)
+                    TextField("Keyword, e.g. xtube fit", text: $keyword)
                         .textInputAutocapitalization(.never).submitLabel(.done).accessibilityIdentifier("keyword")
                     Picker("Website", selection: $siteID) {
                         ForEach(model.sites) { Text($0.name).tag(UUID?.some($0.id)) }

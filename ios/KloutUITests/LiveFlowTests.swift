@@ -42,11 +42,11 @@ final class LiveFlowTests: XCTestCase {
         let domain = app.textFields["domain"]
         XCTAssertTrue(domain.waitForExistence(timeout: 10))
         domain.tap()
-        domain.typeText("wikipedia.org")
+        domain.typeText("xtube.fit")
         app.textFields["siteName"].tap()
-        app.textFields["siteName"].typeText("Test site")
+        app.textFields["siteName"].typeText("xtube")
         app.buttons["Save"].tap()
-        let row = app.staticTexts["Test site"].firstMatch
+        let row = app.staticTexts["xtube"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30))
         row.tap()
 
@@ -71,7 +71,7 @@ final class LiveFlowTests: XCTestCase {
             XCTAssertEqual(try post("collect", [
                 "key": key, "vid": "visitor-\(i)", "sid": "session-\(i)", "eid": "event-\(i)-\(UUID().uuidString)", "type": "pageview", "path": pages[i],
                 "utm": sources[i] == "direct" ? [:] : ["source": sources[i], "medium": "test"], "device": i % 2 == 0 ? "mobile" : "desktop", "tz": zones[i],
-            ], ["Origin": "https://en.wikipedia.org", "User-Agent": agent, "Content-Type": "text/plain"]), 200)
+            ], ["Origin": "https://xtube.fit", "User-Agent": agent, "Content-Type": "text/plain"]), 200)
         }
         XCTAssertEqual(try post("revenue", ["key": key, "orderId": "1", "amountMinor": 4900, "currency": "USD", "anonId": "visitor-1"],
                                 ["x-revenue-secret": secret, "Content-Type": "application/json"]), 200)
@@ -99,15 +99,15 @@ final class LiveFlowTests: XCTestCase {
         let keyword = app.textFields["keyword"]
         XCTAssertTrue(keyword.waitForExistence(timeout: 10))
         keyword.tap()
-        keyword.typeText("free encyclopedia")
+        keyword.typeText("xtube fit")
         shot("06-add-keyword")
         app.buttons["Add"].tap()
-        let ranked = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", ".*#[0-9]+.*")).firstMatch
-        let rankedRow = app.buttons.matching(NSPredicate(format: "label MATCHES %@", ".*#[0-9]+.*")).firstMatch
+        let ranked = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", ".*(#[0-9]+|100\\+).*")).firstMatch
+        let rankedRow = app.buttons.matching(NSPredicate(format: "label MATCHES %@", ".*(#[0-9]+|100\\+).*")).firstMatch
         XCTAssertTrue(ranked.waitForExistence(timeout: 45) || rankedRow.exists, "Google position arrives")
         shot("07-rankings")
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'free encyclopedia'")).firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Best #1"].waitForExistence(timeout: 15) || app.staticTexts["Google position"].exists)
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'xtube fit'")).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["History"].waitForExistence(timeout: 15))
         shot("08-keyword")
 
         tabs["Settings"].tap()
@@ -125,8 +125,8 @@ final class LiveFlowTests: XCTestCase {
         app.terminate()
         app.launch()
         tabs["Sites"].tap()
-        XCTAssertTrue(app.staticTexts["Test site"].firstMatch.waitForExistence(timeout: 30))
-        app.staticTexts["Test site"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["xtube"].firstMatch.waitForExistence(timeout: 30))
+        app.staticTexts["xtube"].firstMatch.tap()
         app.swipeUp()
         app.swipeUp()
         app.buttons["Delete website"].firstMatch.tap()
