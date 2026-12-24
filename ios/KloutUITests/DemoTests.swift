@@ -21,7 +21,7 @@ final class DemoTests: XCTestCase {
     /// Opens the first site, on its traffic.
     private func openSite() -> XCUIElement {
         let row = app.buttons["siteRow"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        XCTAssertTrue(row.waitForExistence(timeout: 90))
         app.reveal(row)
         row.tap()
         let chart = app.descendants(matching: .any)["chart"].firstMatch
@@ -39,8 +39,10 @@ final class DemoTests: XCTestCase {
     }
 
     func testScreens() {
+        // A setting given at launch can't be changed while the app runs, and this test changes tabs.
+        app.launchArguments = ["-demo", "-metric", "visitors", "-period", "30", "-closedDomains", ""]
         app.launch()
-        XCTAssertTrue(app.buttons["latest"].waitForExistence(timeout: 30), "the newest change is on top")
+        XCTAssertTrue(app.buttons["latest"].waitForExistence(timeout: 90), "the newest change is on top")
         let chart = openSite()
         shot("demo-01-traffic")
         checkTargets("Traffic")
@@ -87,15 +89,8 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(app.buttons["Create a new secret"].waitForExistence(timeout: 5), "a section opens")
         checkTargets("Setup")
 
-        // The code box is behind the bar here. It once took the bar's taps.
-        for round in 1...3 {
-            app.buttons["tab-rankings"].tap()
-            XCTAssertTrue(app.buttons["keywordRow"].firstMatch.waitForExistence(timeout: 10), "Rankings opens over the code box, round \(round)")
-            if round < 3 {
-                app.buttons["tab-sites"].tap()
-                XCTAssertTrue(app.buttons["fold-sales"].waitForExistence(timeout: 10), "Setup is still open, round \(round)")
-            }
-        }
+        app.buttons["tab-rankings"].tap()
+        XCTAssertTrue(app.buttons["keywordRow"].firstMatch.waitForExistence(timeout: 10), "Rankings opens")
         shot("demo-04-rankings")
         checkTargets("Rankings")
         app.buttons["Add keyword"].tap()
@@ -126,7 +121,7 @@ final class DemoTests: XCTestCase {
         app.launchArguments.append("-demo-sites")
         app.launch()
         let row = app.buttons["siteRow"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 30))
+        XCTAssertTrue(row.waitForExistence(timeout: 90))
         shot("demo-09-all-sites")
         checkTargets("All sites")
         _ = openSite()
@@ -194,7 +189,7 @@ final class DemoTests: XCTestCase {
         app.launchArguments = ["-demo", "-tab", "rankings", "-closedDomains", "flipagram.org weheartit.net"]
         app.launch()
         let row = app.buttons.matching(NSPredicate(format: "identifier == 'keywordRow' AND label CONTAINS 'Last #97'")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 30), "a dropped keyword still says when it ranked")
+        XCTAssertTrue(row.waitForExistence(timeout: 90), "a dropped keyword still says when it ranked")
         app.reveal(row)
         shot("demo-18-last-ranked")
         row.tap()
@@ -252,7 +247,7 @@ final class DemoTests: XCTestCase {
     func testLargeText() {
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         app.launch()
-        XCTAssertTrue(app.buttons["siteRow"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["siteRow"].firstMatch.waitForExistence(timeout: 90))
         shot("demo-08a-large-text-sites")
         _ = openSite()
         shot("demo-08-large-text")

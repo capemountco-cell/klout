@@ -326,8 +326,7 @@ struct GlassField: View {
                 .accessibilityIdentifier(id)
                 .padding(.horizontal, 20)
                 .frame(minHeight: 58)
-                // Only the space around the text: on the text itself iOS already
-                // handles the tap, and doing it twice can stall the keyboard.
+                // Only the space around the text: iOS handles taps on the text itself.
                 .background { RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Theme.panel).onTapGesture { focused = true } }
                 .overlay {
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
