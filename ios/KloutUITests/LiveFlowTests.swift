@@ -110,6 +110,15 @@ final class LiveFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["liveVisitors"].waitForExistence(timeout: 20))
         XCTAssertEqual(app.staticTexts["liveVisitors"].label, "5")
         shot("09-live")
+        // A page opens inside the app, and looking at it isn't a visit.
+        let home = app.buttons["page"].firstMatch
+        reach(home)
+        home.tap()
+        XCTAssertTrue(app.buttons["Close page"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.webViews.firstMatch.waitForExistence(timeout: 20))
+        _ = app.webViews.staticTexts.firstMatch.waitForExistence(timeout: 20)
+        shot("09b-page")
+        app.buttons["Close page"].tap()
 
         tab("rankings")
         XCTAssertTrue(app.buttons["Add a keyword"].waitForExistence(timeout: 20))

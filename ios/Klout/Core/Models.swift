@@ -102,6 +102,10 @@ struct FeedItem: Codable, Hashable {
     let type: String
     let label: String
     let at: Date
+    var path: String? = nil
+    var siteId: UUID? = nil
+    /// An error's whole message; the label is cut short.
+    var detail: String? = nil
 
     /// Page-speed readings and time-on-page pings aren't things people do.
     var isActivity: Bool { type != "vital" && type != "engagement" }

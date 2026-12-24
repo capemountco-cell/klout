@@ -7,6 +7,7 @@ struct RootView: View {
     @State private var adding = false
 
     var body: some View {
+        @Bindable var model = model
         Group {
             switch model.phase {
             case .loading:
@@ -31,6 +32,8 @@ struct RootView: View {
         }
         .tint(.white)
         .sheet(isPresented: $adding) { AddSiteSheet() }
+        .fullScreenCover(item: $model.page) { WebPage(url: $0.url) }
+        .errorAlert($model.pageError)
         .task { await model.loadSites() }
         .onChange(of: scenePhase) { old, new in
             if new == .active, old == .background || old == .inactive, model.phase == .ready {

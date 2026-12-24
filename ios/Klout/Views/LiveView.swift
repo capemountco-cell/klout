@@ -7,6 +7,7 @@ struct LiveView: View {
     @State private var live: LiveSnapshot?
     @State private var error: String?
     @State private var beats = 0
+    @State private var failure: FeedItem?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Key: Equatable { let site: UUID?; let active: Bool; let count: Int }
@@ -21,6 +22,7 @@ struct LiveView: View {
                     ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, minHeight: 320)
                 }
             }
+            .sheet(item: $failure) { ErrorSheet(item: $0) }
             .task(id: Key(site: model.siteID, active: scenePhase == .active, count: model.sites.count)) {
                 guard scenePhase == .active else { return }
                 while !Task.isCancelled {
@@ -80,7 +82,7 @@ struct LiveView: View {
         }
         Fact(label: "Sales, last 30 min", value: l.purchaseCount == 0 ? "0" : Format.money(minor: Double(l.revenueMinor), currency: l.currency ?? model.currency, compact: true))
 
-        list("On these pages", l.pages.map { .init(id: $0.key, label: $0.key, value: $0.count) }, "No one is on your site right now.")
+        list("On these pages", l.pages.map { .init(id: $0.key, label: $0.key, value: $0.count) }, "No one is on your site right now.") { row in Task { await model.open(path: row.id) } }
         list("Came from", l.referrers.map { .init(id: $0.key, label: $0.key == "(direct)" ? "Direct" : $0.key, value: $0.count) }, "No arrivals in the last 5 minutes.")
 
         VStack(alignment: .leading, spacing: 6) {
@@ -88,14 +90,20 @@ struct LiveView: View {
             let feed = l.feed.filter(\.isActivity)
             if feed.isEmpty { Text("Quiet for the last 30 minutes.").font(.callout).foregroundStyle(Theme.secondary).padding(.vertical, 8) }
             ForEach(Array(feed.prefix(12).enumerated()), id: \.offset) { _, item in
-                HStack(spacing: 14) {
+                Button { if item.type == "error" { failure = item } else if let path = item.path { Task { await model.open(path: path, site: item.siteId) } } } label: {
+                  HStack(spacing: 14) {
                     Image(systemName: icon(item.type)).foregroundStyle(Theme.accent).frame(width: 28)
                     Text(item.text).lineLimit(1).truncationMode(.middle).foregroundStyle(Theme.ink)
                     Spacer(minLength: 8)
                     Text(item.at, format: .dateTime.hour().minute()).font(.callout).monospacedDigit().foregroundStyle(Theme.secondary)
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
+                  }
+                  .font(.body).frame(minHeight: 48)
+                  .contentShape(Rectangle())
+                  .accessibilityElement(children: .combine)
                 }
-                .font(.body).frame(minHeight: 48)
-                .accessibilityElement(children: .combine)
+                .buttonStyle(PressableCard())
+                .accessibilityIdentifier("activity")
             }
         }
         .panel()
@@ -119,10 +127,10 @@ struct LiveView: View {
         .accessibilityLabel("Page views per minute over the last 30 minutes")
     }
 
-    private func list(_ title: String, _ rows: [BarList.Row], _ empty: String) -> some View {
+    private func list(_ title: String, _ rows: [BarList.Row], _ empty: String, open: ((BarList.Row) -> Void)? = nil) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionTitle(title)
-            BarList(rows: rows, empty: empty)
+            BarList(rows: rows, empty: empty, open: open)
         }
         .panel(padding: 18)
     }
@@ -133,6 +141,35 @@ struct LiveView: View {
         case "error": "exclamationmark.triangle"
         case "identify": "person.crop.circle"
         default: "bolt"
+        }
+    }
+}
+
+extension FeedItem: Identifiable { var id: String { "\(at.timeIntervalSince1970)\(label)" } }
+
+/// An error one of your visitors ran into, in full.
+private struct ErrorSheet: View {
+    let item: FeedItem
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        FormSheet(eyebrow: "Error on your site", title: "Something broke for a visitor", detail: item.at.formatted(date: .abbreviated, time: .shortened),
+                  action: "Open the page", enabled: item.path != nil, busy: false, submit: open) {
+            VStack(alignment: .leading, spacing: 12) {
+                CodeBlock(text: item.detail ?? item.label)
+            }
+            if let path = item.path { LabeledRow(label: "Page", value: path).padding(.horizontal, 20).panel(padding: 0) }
+        }
+    }
+
+    private func open() {
+        guard let path = item.path else { return }
+        dismiss()
+        Task {
+            // Two sheets can't change places in one step.
+            try? await Task.sleep(for: .milliseconds(600))
+            await model.open(path: path, site: item.siteId)
         }
     }
 }

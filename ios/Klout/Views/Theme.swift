@@ -399,6 +399,8 @@ struct BarList: View {
     struct Row: Identifiable { let id: String; let label: String; let value: Int }
     let rows: [Row]
     let empty: String
+    /// Makes each row a button.
+    var open: ((Row) -> Void)?
 
     var body: some View {
         if rows.isEmpty {
@@ -407,24 +409,33 @@ struct BarList: View {
             let top = max(rows.map(\.value).max() ?? 1, 1)
             VStack(spacing: 6) {
                 ForEach(rows) { row in
-                    HStack {
-                        Text(row.label).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 12)
-                        Text(Format.count(row.value)).monospacedDigit().fontWeight(.semibold)
-                    }
-                    .font(.body)
-                    .foregroundStyle(Theme.ink)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 46)
-                    .background(alignment: .leading) {
-                        GeometryReader { g in
-                            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.people.opacity(0.32))
-                                .frame(width: max(12, g.size.width * CGFloat(row.value) / CGFloat(top)))
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
+                    if let open {
+                        Button { open(row) } label: { line(row, top) }.buttonStyle(PressableCard())
+                            .accessibilityHint("Opens the page").accessibilityIdentifier("page")
+                    } else { line(row, top) }
                 }
             }
         }
+    }
+
+    private func line(_ row: Row, _ top: Int) -> some View {
+        HStack {
+            Text(row.label).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 12)
+            Text(Format.count(row.value)).monospacedDigit().fontWeight(.semibold)
+            if open != nil { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary) }
+        }
+        .font(.body)
+        .foregroundStyle(Theme.ink)
+        .padding(.horizontal, 14)
+        .frame(minHeight: Theme.tap)
+        .background(alignment: .leading) {
+            GeometryReader { g in
+                RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.people.opacity(0.32))
+                    .frame(width: max(12, g.size.width * CGFloat(row.value) / CGFloat(top)))
+            }
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }

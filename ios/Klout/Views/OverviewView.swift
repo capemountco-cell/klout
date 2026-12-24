@@ -71,7 +71,8 @@ struct OverviewView: View {
             }
             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 14)
             BarList(rows: (o.breakdowns[dimension.rawValue] ?? []).map { .init(id: $0.key, label: dimension.label(for: $0.key), value: $0.visitors) },
-                    empty: dimension == .goal ? "No goals reached yet. Add goals from a site's page." : "No visits in this period.")
+                    empty: dimension == .goal ? "No goals reached yet. Add goals from a site's page." : "No visits in this period.",
+                    open: dimension == .page ? { row in Task { await model.open(path: row.id) } } : nil)
         }
         .panel(padding: 14)
 

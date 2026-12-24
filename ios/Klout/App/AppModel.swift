@@ -1,6 +1,11 @@
 import Foundation
 import Observation
 
+struct OpenPage: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -144,6 +149,24 @@ final class AppModel {
         if let l { online = l.activeVisitors }
         if let d { mentionDays = d }
         if let t { terms = t; termsLoaded = true }
+    }
+
+    /// The page shown in the web view, over whichever screen asked for it.
+    var page: OpenPage?
+    /// Why a page couldn't be opened.
+    var pageError: String?
+
+    func open(path: String, site: UUID? = nil) async {
+        let scope = selectedSites
+        var id = site ?? (scope.count == 1 ? scope[0].id : nil)
+        if id == nil {
+            do { id = try await backend.pageSite(sites: scope, path: path) } catch { pageError = Self.text(error); return }
+        }
+        guard let url = PageLink.url(domain: scope.first { $0.id == id }?.domain, path: path) else {
+            pageError = "Klout doesn't know this page's web address. Check the website's domain under Sites."
+            return
+        }
+        page = OpenPage(url: url)
     }
 
     // MARK: Posts on X

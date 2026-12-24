@@ -28,6 +28,7 @@ next to other apps that share that project.
   `KLOUT_GETXAPI_KEY`, `GETXAPI_KEY`, `TWITTER_GETXAPI_KEY` that has credit. Capped
   at 300 calls a day per workspace and 1,000 in all ($0.001 each).
 - `0007_klout_live_feed.sql`: keeps page-speed readings out of the Live feed.
+- `0008_klout_open_pages.sql`: tells the app which site a page or error belongs to.
 
 All of it is already applied and deployed. The SQL lives outside
 `supabase/migrations` so Lovable never tries to run it against a Cloud database.

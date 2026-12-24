@@ -201,7 +201,7 @@ struct KeywordView: View {
         .panel(padding: 0)
 
         if let link = k.lastUrl.flatMap(URL.init), ["http", "https"].contains(link.scheme) {
-            Link(destination: link) { Label("Open the ranking page", systemImage: "arrow.up.right") }.buttonStyle(PillButton(kind: .secondary))
+            Button { model.page = OpenPage(url: link) } label: { Label("Open the ranking page", systemImage: "globe") }.buttonStyle(PillButton(kind: .secondary))
         }
         Button("Stop tracking", role: .destructive) { confirming = true }
             .buttonStyle(PillButton(kind: .danger))

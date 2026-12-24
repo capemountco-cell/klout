@@ -273,6 +273,11 @@ actor Backend {
         try await rpc("klout_stats_live", ["_site_ids": sites.map(\.id.uuidString)])
     }
 
+    /// The site a path was last viewed on.
+    func pageSite(sites: [Site], path: String) async throws -> UUID? {
+        try await rpc("klout_page_site", ["_site_ids": sites.map(\.id.uuidString), "_path": path])
+    }
+
     // MARK: Posts on X
 
     func mentionTerms() async throws -> [MentionTerm] {

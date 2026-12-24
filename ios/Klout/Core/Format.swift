@@ -59,6 +59,16 @@ enum Host {
     }
 }
 
+enum PageLink {
+    /// A tracked path on its own site. Paths come from visitors' browsers, so
+    /// anything that would lead to another host is refused.
+    static func url(domain: String?, path: String) -> URL? {
+        guard let domain, path.hasPrefix("/"), let url = URL(string: "https://\(domain)\(path)"),
+              url.host?.lowercased() == domain.lowercased(), url.user == nil, url.port == nil else { return nil }
+        return url
+    }
+}
+
 enum Access {
     /// Private accounts made for a new install; long enough that nobody can guess one.
     static func randomHandle() -> String {

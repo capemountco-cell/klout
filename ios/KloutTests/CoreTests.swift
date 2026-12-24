@@ -158,4 +158,11 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(item("pageview", "/pricing").text, "Viewed /pricing")
         XCTAssertEqual(item("custom", "signup").text, "signup")
     }
+
+    func testPagesOpenOnlyOnTheirOwnSite() {
+        XCTAssertEqual(PageLink.url(domain: "xtube.fit", path: "/v/2130462691529502802")?.absoluteString, "https://xtube.fit/v/2130462691529502802")
+        XCTAssertEqual(PageLink.url(domain: "xtube.fit", path: "/")?.absoluteString, "https://xtube.fit/")
+        XCTAssertNil(PageLink.url(domain: nil, path: "/"))
+        for bad in [".evil.com/", "@evil.com/", ":81/", "evil", ""] { XCTAssertNil(PageLink.url(domain: "xtube.fit", path: bad), bad) }
+    }
 }
