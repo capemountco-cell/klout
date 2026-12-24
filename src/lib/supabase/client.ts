@@ -8,7 +8,7 @@ function create() {
     global: { fetch: keyedFetch(SUPABASE_PUBLISHABLE_KEY) },
     auth: {
       storage: typeof window !== "undefined" ? localStorage : undefined,
-      // fillsign hosts several apps; a Klout-specific key keeps their sessions apart.
+      // Atom hosts another app too; a Klout-specific key keeps the sessions apart.
       storageKey: "klout-auth",
       persistSession: true,
       autoRefreshToken: true,

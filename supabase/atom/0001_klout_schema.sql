@@ -1213,7 +1213,7 @@ CREATE TRIGGER klout_shared_dashboards_updated_at
 BEFORE UPDATE ON public.klout_shared_dashboards
 FOR EACH ROW EXECUTE FUNCTION public.klout_update_updated_at_column();
 -- ============ first-login bootstrap ============
--- fillsign's auth.users is shared by many apps, so Klout must not hang a
+-- Atom's auth.users is shared with another app, so Klout must not hang a
 -- trigger off it. The app calls this once a session exists instead.
 create or replace function public.klout_ensure_workspace()
 returns uuid language plpgsql security definer set search_path = public as $$

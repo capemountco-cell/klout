@@ -1,5 +1,5 @@
 /**
- * Klout's database: the `klout_*` tables in the fillsign Supabase project.
+ * Klout's database: the `klout_*` tables in the Atom Supabase project.
  *
  * Klout deliberately does not use Lovable Cloud. Lovable regenerates
  * `src/integrations/supabase/*` whenever Cloud changes, so the clients live
@@ -7,10 +7,10 @@
  *
  * The URL and publishable key are public by design (they ship to every
  * browser). Klout needs no secret key: privileged work happens inside
- * Supabase, in klout_* database functions and the klout-account Edge Function.
+ * Supabase, in klout_* database functions.
  */
-export const SUPABASE_URL = "https://qxicmbqqyedtggaowvrr.supabase.co";
-export const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_2DraoIRP7pOVEWa6syJeFQ_iA6qyw5M";
+export const SUPABASE_URL = "https://tbwbcxacblsasjcxqwqh.supabase.co";
+export const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_358lwN0wj3hVUt9L3-qgag_zWBstiWk";
 
 function isNewApiKey(value: string): boolean {
   return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");

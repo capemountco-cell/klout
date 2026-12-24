@@ -7,49 +7,45 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/lib/supabase/client";
 import { brand, pageTitle } from "@/lib/brand";
-import { PIN_LENGTH, handleToEmail, isValidHandle, isValidPin } from "@/lib/device-session";
+import {
+  PIN_LENGTH,
+  handleToEmail,
+  isValidHandle,
+  isValidPin,
+  normalizeHandle,
+} from "@/lib/device-session";
 
 export const Route = createFileRoute("/auth")({
   head: () => ({
     meta: [
-      { title: pageTitle("Open your workspace") },
+      { title: pageTitle("Restore access") },
       {
         name: "description",
-        content: `Open your ${brand.name} workspace with a handle and PIN.`,
+        content: `Restore an existing ${brand.name} workspace on this device with your handle and PIN.`,
       },
-      { property: "og:title", content: pageTitle("Open your workspace") },
+      { property: "og:title", content: pageTitle("Restore access") },
       {
         name: "og:description",
         content: "No email, no password reset — just a handle and a 6-digit PIN.",
       },
     ],
   }),
-  validateSearch: (search: Record<string, unknown>) => ({
-    next:
-      typeof search["next"] === "string" && search["next"].startsWith("/")
-        ? search["next"]
-        : undefined,
-  }),
-  component: AccessPage,
+  component: RestorePage,
 });
 
-/** Handle + PIN accounts are created by the klout-account Edge Function in Supabase. */
-async function createAccount(handle: string, pin: string) {
-  const { error } = await supabase.functions.invoke("klout-account", { body: { handle, pin } });
-  if (!error) return;
-  let message = "Could not create the workspace";
-  const context = (error as { context?: Response }).context;
-  if (context && typeof context.json === "function") {
-    const body = (await context.json().catch(() => null)) as { error?: string } | null;
-    if (body?.error) message = body.error;
-  }
-  throw new Error(message);
+/**
+ * Accounts copied from the old database have no PIN here until their first
+ * sign-in; the klout-restore Edge Function verifies it against the old one.
+ */
+async function restoreCopiedAccount(handle: string, pin: string): Promise<boolean> {
+  const { error } = await supabase.functions.invoke("klout-restore", {
+    body: { handle: normalizeHandle(handle), pin },
+  });
+  return !error;
 }
 
-function AccessPage() {
+function RestorePage() {
   const navigate = useNavigate();
-  const { next } = Route.useSearch();
-  const [mode, setMode] = useState<"create" | "signin">("create");
   const [handle, setHandle] = useState("");
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
@@ -67,14 +63,13 @@ function AccessPage() {
     setBusy(true);
     try {
       await supabase.auth.signOut();
-      if (mode === "create") await createAccount(handle, pin);
-      const { error } = await supabase.auth.signInWithPassword({
-        email: handleToEmail(handle),
-        password: pin,
-      });
+      const credentials = { email: handleToEmail(handle), password: pin };
+      let { error } = await supabase.auth.signInWithPassword(credentials);
+      if (error && (await restoreCopiedAccount(handle, pin))) {
+        ({ error } = await supabase.auth.signInWithPassword(credentials));
+      }
       if (error) throw new Error("That handle and PIN don't match a workspace");
-      if (next) window.location.assign(next);
-      else navigate({ to: "/dashboard", replace: true });
+      navigate({ to: "/dashboard", replace: true });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Something went wrong");
     } finally {
@@ -89,13 +84,10 @@ function AccessPage() {
           <div className="mb-4 flex size-11 items-center justify-center rounded-2xl bg-primary text-lg font-semibold text-primary-foreground">
             {brand.mark}
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {mode === "create" ? "Create your workspace" : "Open your workspace"}
-          </h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Restore your workspace</h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            {mode === "create"
-              ? `Pick a handle and a ${PIN_LENGTH}-digit PIN. Use them to open ${brand.name} on any device. No email, ever.`
-              : "Enter the handle and PIN you chose when you created the workspace."}
+            Only needed if you already saved a handle and PIN on another device. Otherwise just
+            start using {brand.name} — no account required.
           </p>
         </div>
 
@@ -120,22 +112,22 @@ function AccessPage() {
               required
               inputMode="numeric"
               maxLength={PIN_LENGTH}
-              autoComplete={mode === "create" ? "new-password" : "current-password"}
+              autoComplete="current-password"
               value={pin}
               onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
               className="h-11 tracking-[0.4em]"
             />
           </div>
           <Button type="submit" className="h-11 w-full" disabled={busy}>
-            {busy ? "Working…" : mode === "create" ? "Create workspace" : "Open workspace"}
+            {busy ? "Working…" : "Restore workspace"}
           </Button>
         </form>
 
         <button
           className="mt-5 w-full text-center text-sm text-muted-foreground"
-          onClick={() => setMode(mode === "create" ? "signin" : "create")}
+          onClick={() => navigate({ to: "/dashboard" })}
         >
-          {mode === "create" ? "Already have a handle? Sign in" : "New here? Create a workspace"}
+          Skip — continue on this device
         </button>
       </div>
     </div>
