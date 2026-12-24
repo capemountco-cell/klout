@@ -12,9 +12,17 @@ enum Demo {
     }
     static let term = MentionTerm(id: UUID(), siteId: site.id, term: "xtube", lastError: nil, lastCheckedAt: Date())
 
+    /// A site on its first day: five visits and one sale, nothing before.
+    static let new = ProcessInfo.processInfo.arguments.contains("-demo-new")
+
     private static func points(_ period: Period, back: Int) -> [DailyPoint] {
         (0..<period.days).map { i in
             let day = Period.utc.date(byAdding: .day, value: i - back * period.days, to: period.start())!
+            if new {
+                var p = DailyPoint(day: Period.day(day))
+                if back == 0, i == period.days - 1 { (p.visitors, p.pageviews, p.purchases, p.revenueMinor) = (5, 5, 1, 4900) }
+                return p
+            }
             let wave = 1 + sin(Double(i + back * 5) / 2.3) * 0.45 + Double(i) / Double(period.days) * (back == 0 ? 0.9 : 0.2)
             var p = DailyPoint(day: Period.day(day))
             p.visitors = Int(420 * wave)

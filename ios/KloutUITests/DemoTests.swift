@@ -210,6 +210,24 @@ final class DemoTests: XCTestCase {
         shot("demo-07-revenue-week")
     }
 
+    /// The app once froze as a new site's first numbers appeared, but only now and then.
+    func testNewSiteOpensEveryTime() {
+        continueAfterFailure = false
+        app.launchArguments.append("-demo-new")
+        app.launch()
+        for i in 1...12 {
+            _ = openSite()
+            app.buttons["metric-revenue"].tap()
+            app.buttons["metric-visitors"].tap()
+            XCTAssertTrue(app.buttons["metric-visitors"].isSelected, "still answers, round \(i)")
+            if i == 1 { shot("demo-22-new-site") }
+            app.buttons["part-google"].tap()
+            app.buttons["part-traffic"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["chart"].firstMatch.waitForExistence(timeout: 15), "round \(i)")
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+    }
+
     func testLargeText() {
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
         app.launch()

@@ -1,7 +1,7 @@
 name: iOS app
 
 # Builds, tests and packages the iPhone app. Put [live] in a commit message to
-# also photograph every screen and run the end-to-end test, which creates
+# also photograph every screen and run the end-to-end test twice, which creates
 # throwaway data in the backend.
 on:
   push:
@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(contains(github.event.head_commit.message, '[live]') && '["unit","ipa","screens","live"]' || '["unit","ipa"]') }}
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[live]') && '["unit","ipa","screens","live","live-again"]' || '["unit","ipa"]') }}
     # Intel: GitHub's Apple silicon runners were too short of capacity to start.
     runs-on: macos-15-intel
     timeout-minutes: 60
@@ -69,28 +69,27 @@ jobs:
           name: Klout-ipa
           path: ios/build/Klout.ipa
       - name: Screens and end-to-end tests
-        if: matrix.part == 'screens' || matrix.part == 'live'
+        if: matrix.part == 'screens' || startsWith(matrix.part, 'live')
         run: |
-          # If the app is ever busy for long, keep a record of what it was doing.
+          # Keep a record of what the app was last doing, in case it freezes.
           mkdir -p build/busy
-          (while sleep 5; do
-            for p in $(pgrep -x Klout); do
-              if [ "$(ps -o %cpu= -p "$p" | cut -d. -f1)" -ge 80 ]; then sample "$p" 2 -file "build/busy/$(date +%H%M%S).txt" >/dev/null 2>&1; fi
-            done
+          (while sleep 15; do
+            for p in $(pgrep -x Klout); do sample "$p" 1 -file "build/busy/$(date +%H%M%S).txt" >/dev/null 2>&1; done
+            ls -t build/busy/*.txt 2>/dev/null | tail -n +9 | xargs rm -f
           done) &
           xcodebuild test -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" -derivedDataPath build/dd \
-            -only-testing:KloutUITests/${{ matrix.part == 'live' && 'LiveFlowTests' || 'DemoTests' }} -resultBundlePath build/ui.xcresult -quiet
+            -only-testing:KloutUITests/${{ startsWith(matrix.part, 'live') && 'LiveFlowTests' || 'DemoTests' }} -resultBundlePath build/ui.xcresult -quiet
       - name: Say what failed
-        if: failure() && (matrix.part == 'screens' || matrix.part == 'live')
+        if: failure() && (matrix.part == 'screens' || startsWith(matrix.part, 'live'))
         run: |
           xcrun xcresulttool get test-results summary --path build/ui.xcresult | python3 -c "
           import json,sys
           for f in json.load(sys.stdin).get('testFailures', []): print('FAILED', f.get('testIdentifierString'), '|', f.get('failureText'))"
       - name: Export screenshots
-        if: always() && (matrix.part == 'screens' || matrix.part == 'live')
+        if: always() && (matrix.part == 'screens' || startsWith(matrix.part, 'live'))
         run: xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/screenshots
       - uses: actions/upload-artifact@v4
-        if: always() && (matrix.part == 'screens' || matrix.part == 'live')
+        if: always() && (matrix.part == 'screens' || startsWith(matrix.part, 'live'))
         with:
           name: screenshots-${{ matrix.part }}
           path: |
