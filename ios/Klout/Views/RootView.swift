@@ -36,7 +36,6 @@ struct RootView: View {
 private struct FailedView: View {
     let message: String
     @Environment(AppModel.self) private var model
-    @State private var opening = false
     @State private var busy = false
 
     var body: some View {
@@ -50,10 +49,8 @@ private struct FailedView: View {
                 Task { await model.loadSites(); busy = false }
             }
             .buttonStyle(.borderedProminent).controlSize(.large).disabled(busy)
-            Button("Open with handle and PIN") { opening = true }.controlSize(.large)
         }
         .background(Theme.background)
-        .sheet(isPresented: $opening) { AccessSheet(mode: .open) }
     }
 }
 

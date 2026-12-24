@@ -8,7 +8,6 @@ final class AppModel {
 
     private(set) var phase = Phase.loading
     private(set) var sites: [Site] = []
-    private(set) var handle: String?
     /// nil means every site together.
     var siteID: UUID? { didSet { UserDefaults.standard.set(siteID?.uuidString, forKey: "site") } }
     var period: Period { didSet { UserDefaults.standard.set(period.rawValue, forKey: "period") } }
@@ -35,7 +34,6 @@ final class AppModel {
             phase = .ready
         }
         keywords = DiskCache.load("keywords") ?? []
-        readHandle()
     }
 
     var selectedSites: [Site] { siteID.flatMap { id in sites.first { $0.id == id } }.map { [$0] } ?? sites }
@@ -44,10 +42,6 @@ final class AppModel {
     var currency: String {
         let all = selectedSites.map(\.currency)
         return Dictionary(grouping: all) { $0 }.max { ($0.value.count, $1.key) < ($1.value.count, $0.key) }?.key ?? "USD"
-    }
-
-    private func readHandle() {
-        handle = backend.credentials.map(\.handle).flatMap { Access.isDeviceHandle($0) ? nil : $0 }
     }
 
     static func text(_ error: Error) -> String {
@@ -69,7 +63,6 @@ final class AppModel {
             if let siteID, !sites.contains(where: { $0.id == siteID }) { self.siteID = nil }
             DiskCache.save(sites, for: "sites")
             phase = .ready
-            readHandle()
         } catch {
             if Self.isCancelled(error) { return }
             if phase != .ready { phase = .failed(Self.text(error)) }
@@ -134,10 +127,20 @@ final class AppModel {
         }
     }
 
-    func addKeyword(site: UUID, keyword: String, domain: String, country: String, language: String, threshold: Int) async throws {
+    func addKeyword(site: UUID, keyword: String, domain: String, country: String, language: String, threshold: Int, boost: Bool) async throws {
         let id = try await backend.addKeyword(site: site, keyword: keyword, domain: domain, country: country, language: language, threshold: threshold)
+        var failure: Error?
+        if boost { do { _ = try await backend.setBoost(id, on: true) } catch { failure = error } }
         await loadRankings()
         Task { await check(id) }
+        // The keyword is saved either way; say why it is only checked daily.
+        if let failure { rankingsError = "Added, but checked once a day. " + Self.text(failure) }
+    }
+
+    func setBoost(_ id: UUID, _ on: Bool) async throws {
+        let until = try await backend.setBoost(id, on: on)
+        if let i = keywords.firstIndex(where: { $0.id == id }) { keywords[i].boostUntil = until }
+        DiskCache.save(keywords, for: "keywords")
     }
 
     func check(_ id: UUID) async {
@@ -165,22 +168,6 @@ final class AppModel {
         try await backend.delete("klout_keywords", id: id)
         keywords.removeAll { $0.id == id }
         DiskCache.save(keywords, for: "keywords")
-        await loadRankings()
-    }
-
-    // MARK: Access
-
-    func saveAccess(handle: String, pin: String) async throws {
-        try await backend.saveAccess(Credentials(handle: Access.normalizeHandle(handle), pin: pin))
-        readHandle()
-    }
-
-    func openWorkspace(handle: String, pin: String) async throws {
-        try await backend.open(Credentials(handle: Access.normalizeHandle(handle), pin: pin))
-        DiskCache.clear()
-        (sites, keywords, alerts, overview, siteID, overviewKey) = ([], [], [], nil, nil, "")
-        phase = .loading
-        await loadSites()
         await loadRankings()
     }
 }

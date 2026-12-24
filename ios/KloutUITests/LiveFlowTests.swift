@@ -108,18 +108,16 @@ final class LiveFlowTests: XCTestCase {
         shot("07-rankings")
         app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'xtube'")).firstMatch.tap()
         XCTAssertTrue(app.staticTexts["History"].waitForExistence(timeout: 15))
+        let boost = app.switches["boost"].firstMatch
+        for _ in 0..<3 where !boost.isHittable { app.swipeUp() }
+        boost.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Until '")).firstMatch.waitForExistence(timeout: 20), "3-hour checks turn on")
         shot("08-keyword")
 
         tabs["Settings"].tap()
-        app.buttons["Save with a handle and PIN"].tap()
-        let handle = "ui-\(UUID().uuidString.prefix(8).lowercased())"
-        try signIn(app, handle, "482913")
-        XCTAssertTrue(app.staticTexts[handle].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.switches["Ranking changes"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'PIN'")).count, 0, "nothing asks for a PIN")
         shot("09-settings")
-
-        app.buttons["Open another workspace"].tap()
-        try signIn(app, handle, "482913")
-        XCTAssertTrue(app.textFields["handle"].waitForNonExistence(timeout: 30), "reopens with handle and PIN")
 
         // A relaunch must come back to the same workspace.
         app.terminate()
@@ -132,22 +130,5 @@ final class LiveFlowTests: XCTestCase {
         app.buttons["Delete website"].firstMatch.tap()
         app.buttons.matching(identifier: "Delete website").allElementsBoundByIndex.last?.tap()
         XCTAssertTrue(app.staticTexts["No websites yet"].waitForExistence(timeout: 30))
-    }
-
-    private func signIn(_ app: XCUIApplication, _ handle: String, _ pin: String) throws {
-        let field = app.textFields["handle"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
-        field.tap()
-        field.typeText(handle)
-        app.secureTextFields["pin"].tap()
-        app.secureTextFields["pin"].typeText(pin)
-        app.buttons["submitAccess"].tap()
-    }
-}
-
-private extension XCUIElement {
-    func waitForNonExistence(timeout: TimeInterval) -> Bool {
-        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: self)
-        return XCTWaiter.wait(for: [gone], timeout: timeout) == .completed
     }
 }

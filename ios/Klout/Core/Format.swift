@@ -60,21 +60,11 @@ enum Host {
 }
 
 enum Access {
-    static func normalizeHandle(_ text: String) -> String {
-        String(text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            .filter { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" })
-    }
-    static func isValidHandle(_ text: String) -> Bool { (3...32).contains(normalizeHandle(text).count) }
-    static func isValidPin(_ text: String) -> Bool { text.count == 6 && text.allSatisfy { ("0"..."9").contains($0) } }
-
     /// Private accounts made for a new install; long enough that nobody can guess one.
     static func randomHandle() -> String {
         "d-" + (0..<13).map { _ in String(format: "%02x", Int.random(in: 0...255)) }.joined()
     }
     static func randomPin() -> String { (0..<6).map { _ in String(Int.random(in: 0...9)) }.joined() }
-    static func isDeviceHandle(_ handle: String) -> Bool {
-        handle.count == 28 && handle.hasPrefix("d-") && handle.dropFirst(2).allSatisfy(\.isHexDigit)
-    }
 }
 
 enum Snippet {

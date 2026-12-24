@@ -145,13 +145,18 @@ struct Keyword: Codable, Identifiable, Hashable {
     let lastUrl: String?
     let lastError: String?
     let lastCheckedAt: Date?
+    /// Checked every 3 hours until then, daily afterwards.
+    var boostUntil: Date?
 
     enum CodingKeys: String, CodingKey {
+        case boostUntil = "boost_until"
         case id, keyword, domain, country, language
         case siteId = "site_id", alertThreshold = "alert_threshold", lastPosition = "last_position"
         case previousPosition = "previous_position", bestPosition = "best_position", lastUrl = "last_url"
         case lastError = "last_error", lastCheckedAt = "last_checked_at"
     }
+
+    func isBoosted(now: Date = Date()) -> Bool { boostUntil.map { $0 > now } ?? false }
 
     /// Places gained since the previous check; negative means it slipped.
     var change: Int? {

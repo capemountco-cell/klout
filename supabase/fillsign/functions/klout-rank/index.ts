@@ -1,6 +1,6 @@
 // Looks up Google positions through serper.dev.
 //
-// POST {}              the hourly schedule: checks keywords that are due
+// POST {}              the schedule: checks keywords that are due
 // POST { keywordId }   a signed-in member asking for one keyword now
 //
 // The Serper key lives only here, as the KLOUT_SERPER_API_KEY secret.

@@ -61,18 +61,23 @@ final class CoreTests: XCTestCase {
         for bad in ["", "example", "exa mple.com", ".com", "a..b"] { XCTAssertNil(Host.normalize(bad), bad) }
     }
 
-    func testAccessRules() {
-        XCTAssertEqual(Access.normalizeHandle(" My Shop! "), "myshop")
-        XCTAssertFalse(Access.isValidHandle("a!"))
-        XCTAssertTrue(Access.isValidPin("012345"))
-        XCTAssertFalse(Access.isValidPin("12345"))
-        XCTAssertFalse(Access.isValidPin("12345a"))
+    func testPrivateAccounts() {
         let h = Access.randomHandle()
-        XCTAssertTrue(Access.isValidHandle(h))
-        XCTAssertEqual(Access.normalizeHandle(h), h)
-        XCTAssertTrue(Access.isDeviceHandle(h))
-        XCTAssertFalse(Access.isDeviceHandle("d-shop"))
-        XCTAssertTrue(Access.isValidPin(Access.randomPin()))
+        XCTAssertEqual(h.count, 28)
+        XCTAssertTrue(h.hasPrefix("d-") && h.dropFirst(2).allSatisfy(\.isHexDigit))
+        XCTAssertNotEqual(h, Access.randomHandle())
+        let pin = Access.randomPin()
+        XCTAssertTrue(pin.count == 6 && pin.allSatisfy(\.isNumber))
+    }
+
+    func testThreeHourChecksEnd() throws {
+        let json = #"{"id":"7B1C1B0E-3B7B-4C7B-9B5E-2B7B3B7B3B7B","site_id":"7B1C1B0E-3B7B-4C7B-9B5E-2B7B3B7B3B7B","keyword":"xtube","domain":"xtube.fit","country":"us","language":"en","alert_threshold":3,"boost_until":"2026-12-27T16:00:00.123456+00:00"}"#
+        var k = try JSONDecoder.klout.decode(Keyword.self, from: Data(json.utf8))
+        let end = try XCTUnwrap(k.boostUntil)
+        XCTAssertTrue(k.isBoosted(now: end.addingTimeInterval(-1)))
+        XCTAssertFalse(k.isBoosted(now: end.addingTimeInterval(1)))
+        k.boostUntil = nil
+        XCTAssertFalse(k.isBoosted(now: end))
     }
 
     func testDecodesServerPayloads() throws {

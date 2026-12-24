@@ -14,7 +14,7 @@ struct RankingsView: View {
                     ContentUnavailableView {
                         Label("Track your Google rank", systemImage: "list.number")
                     } description: {
-                        Text("Pick a keyword and Klout checks your position every day, then tells you when it moves.")
+                        Text("Pick a keyword and Klout checks your position every day, or every 3 hours for a new launch, then tells you when it moves.")
                     } actions: {
                         Button("Add a keyword") { adding = true }.buttonStyle(.borderedProminent).controlSize(.large)
                     }
@@ -72,7 +72,7 @@ struct RankingsView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(k.keyword).font(.body.weight(.medium)).foregroundStyle(Theme.ink)
-                Text("\(k.domain) · \(k.country.uppercased())").font(.footnote).foregroundStyle(Theme.secondary)
+                Text("\(k.domain) · \(k.country.uppercased())\(k.isBoosted() ? " · every 3 hours" : "")").font(.footnote).foregroundStyle(Theme.secondary)
             }
             Spacer()
             if model.checking.contains(k.id) {
@@ -119,6 +119,7 @@ struct KeywordView: View {
     @State private var history: [RankCheck] = []
     @State private var loaded = false
     @State private var confirming = false
+    @State private var boosting = false
     @State private var error: String?
 
     var body: some View {
@@ -161,9 +162,27 @@ struct KeywordView: View {
             if history.contains(where: { $0.position != nil }) {
                 RankChart(checks: history)
             } else {
-                Text(loaded ? "Positions are plotted here as Klout checks them, once a day." : "Loading…")
+                Text(loaded ? "Positions are plotted here as Klout checks them." : "Loading…")
                     .font(.subheadline).foregroundStyle(Theme.secondary)
             }
+        }
+        .card()
+
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: Binding(get: { k.isBoosted() }, set: { on in
+                boosting = true
+                Task {
+                    defer { boosting = false }
+                    do { try await model.setBoost(id, on) } catch { self.error = AppModel.text(error) }
+                }
+            })) {
+                Text("Check every 3 hours").fontWeight(.medium).foregroundStyle(Theme.ink)
+            }
+            .frame(minHeight: 44).disabled(boosting).accessibilityIdentifier("boost")
+            Text(k.isBoosted() ? "Until \(k.boostUntil!.formatted(.dateTime.weekday(.wide).hour().minute())), then once a day."
+                               : "For newly launched sites. Runs for 72 hours, then goes back to once a day.")
+                .font(.footnote).foregroundStyle(Theme.secondary)
+            Text("Uses up to 80 Serper credits a day.").font(.footnote).foregroundStyle(Theme.secondary)
         }
         .card()
 
@@ -217,7 +236,7 @@ struct KeywordView: View {
     }
 }
 
-/// Position over time, with #1 at the top. Days off the list leave a gap.
+/// Position over time, with #1 at the top. Checks off the list leave a gap.
 private struct RankChart: View {
     let checks: [RankCheck]
     @State private var selected: Date?
@@ -234,10 +253,12 @@ private struct RankChart: View {
 
     var body: some View {
         let items = items
+        // Several checks a day need the time as well as the date.
+        let short = zip(items, items.dropFirst()).contains { Calendar.current.isDate($0.date, inSameDayAs: $1.date) }
         let worst = max(items.map(\.position).max() ?? 10, 10)
         let picked = selected.flatMap { s in items.min { abs($0.date.timeIntervalSince(s)) < abs($1.date.timeIntervalSince(s)) } }
         VStack(alignment: .leading, spacing: 8) {
-            Text(picked.map { "\($0.date.formatted(.dateTime.day().month(.abbreviated))): #\($0.position)" } ?? "Higher is better")
+            Text(picked.map { "\($0.date.formatted(short ? .dateTime.day().month(.abbreviated).hour().minute() : .dateTime.day().month(.abbreviated))): #\($0.position)" } ?? "Higher is better")
                 .font(.subheadline).monospacedDigit().foregroundStyle(Theme.secondary)
             Chart {
                 ForEach(items) { i in
@@ -275,6 +296,7 @@ struct AddKeywordSheet: View {
     @State private var country = (Locale.current.region?.identifier ?? "US").lowercased()
     @State private var language = Locale.current.language.languageCode?.identifier ?? "en"
     @State private var threshold = 3
+    @State private var boost = false
     @State private var busy = false
     @State private var error: String?
 
@@ -310,6 +332,9 @@ struct AddKeywordSheet: View {
                 Section {
                     Stepper("Alert me at \(threshold) \(threshold == 1 ? "place" : "places")", value: $threshold, in: 1...30)
                 } footer: { Text("Small moves happen every day. 3 places keeps the noise down.") }
+                Section {
+                    Toggle("Check every 3 hours", isOn: $boost).accessibilityIdentifier("boostNew")
+                } footer: { Text("For newly launched sites. Runs for 72 hours, then goes back to once a day. Uses up to 80 Serper credits a day.") }
             }
             .navigationTitle("Add keyword").navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -334,7 +359,7 @@ struct AddKeywordSheet: View {
         Task {
             defer { busy = false }
             do {
-                try await model.addKeyword(site: siteID, keyword: trimmed, domain: domain, country: country, language: language, threshold: threshold)
+                try await model.addKeyword(site: siteID, keyword: trimmed, domain: domain, country: country, language: language, threshold: threshold, boost: boost)
                 dismiss()
             } catch { self.error = AppModel.text(error) }
         }

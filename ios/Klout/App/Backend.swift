@@ -9,6 +9,8 @@ struct BackendError: LocalizedError {
     var isMissingSearchKey: Bool { code == "no_key" }
 }
 
+/// The private key to this iPhone's own account. Made by the app, kept in the
+/// Keychain and never shown.
 struct Credentials: Codable, Equatable {
     var handle: String
     var pin: String
@@ -50,21 +52,7 @@ actor Backend {
 
     // MARK: Access
 
-    nonisolated var credentials: Credentials? { Keychain.load("credentials") }
-
-    /// Opens another workspace. The current one is only replaced once this works.
-    func open(_ new: Credentials) async throws {
-        let s = try await passwordSignIn(new)
-        Keychain.save(new, for: "credentials")
-        store(s)
-    }
-
-    /// Gives this phone's workspace a handle + PIN that works on other devices.
-    func saveAccess(_ new: Credentials) async throws {
-        try await function("klout-access", body: ["handle": new.handle, "pin": new.pin])
-        Keychain.save(new, for: "credentials")
-        store(try await passwordSignIn(new))
-    }
+    private nonisolated var credentials: Credentials? { Keychain.load("credentials") }
 
     private func store(_ s: Session) {
         session = s
@@ -89,7 +77,7 @@ actor Backend {
             do {
                 return try await tokenRequest("refresh_token", ["refresh_token": refresh])
             } catch let e as BackendError where e.status == 400 || e.status == 401 || e.status == 403 {
-                // Expired session: fall through to the saved handle + PIN.
+                // Expired session: fall through to the saved credentials.
             }
         }
         if let credentials { return try await passwordSignIn(credentials) }
@@ -104,7 +92,7 @@ actor Backend {
         do {
             return try await tokenRequest("password", ["email": "\(c.handle)@device.local", "password": c.pin])
         } catch let e as BackendError where e.status == 400 {
-            throw BackendError(status: 400, code: "bad_login", message: "That handle and PIN don't match")
+            throw BackendError(status: 400, code: "bad_login", message: "Klout couldn't open this iPhone's data. Try again.")
         }
     }
 
@@ -288,7 +276,7 @@ actor Backend {
 
     func keywords() async throws -> [Keyword] {
         try await select("klout_keywords", [
-            "select": "id,site_id,keyword,domain,country,language,alert_threshold,last_position,previous_position,best_position,last_url,last_error,last_checked_at",
+            "select": "id,site_id,keyword,domain,country,language,alert_threshold,last_position,previous_position,best_position,last_url,last_error,last_checked_at,boost_until",
             "order": "created_at.asc",
         ])
     }
@@ -303,6 +291,11 @@ actor Backend {
         } catch let e as BackendError where e.status == 409 {
             throw BackendError(status: 409, code: e.code, message: "You're already tracking that keyword")
         }
+    }
+
+    /// Every 3 hours for the next 72, or back to daily. Returns when it ends.
+    func setBoost(_ keyword: UUID, on: Bool) async throws -> Date? {
+        try await rpc("klout_set_boost", ["_keyword_id": keyword.uuidString.lowercased(), "_on": on])
     }
 
     func checkRank(_ keyword: UUID) async throws {
