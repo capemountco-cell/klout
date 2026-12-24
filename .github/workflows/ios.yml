@@ -71,6 +71,13 @@ jobs:
       - name: Screens and end-to-end tests
         if: matrix.part == 'screens' || matrix.part == 'live'
         run: |
+          # If the app is ever busy for long, keep a record of what it was doing.
+          mkdir -p build/busy
+          (while sleep 5; do
+            for p in $(pgrep -x Klout); do
+              if [ "$(ps -o %cpu= -p "$p" | cut -d. -f1)" -ge 80 ]; then sample "$p" 2 -file "build/busy/$(date +%H%M%S).txt" >/dev/null 2>&1; fi
+            done
+          done) &
           xcodebuild test -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" -derivedDataPath build/dd \
             -only-testing:KloutUITests/${{ matrix.part == 'live' && 'LiveFlowTests' || 'DemoTests' }} -resultBundlePath build/ui.xcresult -quiet
       - name: Say what failed
@@ -86,4 +93,6 @@ jobs:
         if: always() && (matrix.part == 'screens' || matrix.part == 'live')
         with:
           name: screenshots-${{ matrix.part }}
-          path: ios/build/screenshots
+          path: |
+            ios/build/screenshots
+            ios/build/busy
