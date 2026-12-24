@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(contains(github.event.head_commit.message, '[live]') && '["unit","ipa","screens","live","live-again"]' || '["unit","ipa"]') }}
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[live]') && '["unit","ipa","screens","screens-rest","live","live-again"]' || '["unit","ipa"]') }}
     # Intel: GitHub's Apple silicon runners were too short of capacity to start.
     runs-on: macos-15-intel
     timeout-minutes: 60
@@ -69,8 +69,15 @@ jobs:
           name: Klout-ipa
           path: ios/build/Klout.ipa
       - name: Screens and end-to-end tests
-        if: matrix.part == 'screens' || startsWith(matrix.part, 'live')
+        if: startsWith(matrix.part, 'screens') || startsWith(matrix.part, 'live')
         run: |
+          # The two halves of the screens: whatever isn't in the first runs in the second.
+          HALF=(testScreens testNewSiteOpensEveryTime testLargeText)
+          case ${{ matrix.part }} in
+            live*) TESTS=(-only-testing:KloutUITests/LiveFlowTests) ;;
+            screens) TESTS=("${HALF[@]/#/-only-testing:KloutUITests/DemoTests/}") ;;
+            *) TESTS=(-only-testing:KloutUITests/DemoTests "${HALF[@]/#/-skip-testing:KloutUITests/DemoTests/}") ;;
+          esac
           # Keep a record of what the app was last doing, in case it freezes.
           mkdir -p build/busy
           (set +e +o pipefail; while sleep 15; do
@@ -78,18 +85,18 @@ jobs:
             ls -t build/busy/*.txt 2>/dev/null | tail -n +9 | xargs rm -f
           done) &
           xcodebuild test -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" -derivedDataPath build/dd \
-            -only-testing:KloutUITests/${{ startsWith(matrix.part, 'live') && 'LiveFlowTests' || 'DemoTests' }} -resultBundlePath build/ui.xcresult -quiet
+            "${TESTS[@]}" -resultBundlePath build/ui.xcresult -quiet
       - name: Say what failed
-        if: failure() && (matrix.part == 'screens' || startsWith(matrix.part, 'live'))
+        if: failure() && (startsWith(matrix.part, 'screens') || startsWith(matrix.part, 'live'))
         run: |
           xcrun xcresulttool get test-results summary --path build/ui.xcresult | python3 -c "
           import json,sys
           for f in json.load(sys.stdin).get('testFailures', []): print('FAILED', f.get('testIdentifierString'), '|', f.get('failureText'))"
       - name: Export screenshots
-        if: always() && (matrix.part == 'screens' || startsWith(matrix.part, 'live'))
+        if: always() && (startsWith(matrix.part, 'screens') || startsWith(matrix.part, 'live'))
         run: xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/screenshots
       - uses: actions/upload-artifact@v4
-        if: always() && (matrix.part == 'screens' || startsWith(matrix.part, 'live'))
+        if: always() && (startsWith(matrix.part, 'screens') || startsWith(matrix.part, 'live'))
         with:
           name: screenshots-${{ matrix.part }}
           path: |
