@@ -14,8 +14,8 @@ enum Theme {
     static let accent = Color(rgb: 0xFF6B3D)
     /// Chart colours: people are always blue, money always orange. Checked for
     /// colour-blind separation and contrast on the dark panels.
-    static let people = Color(rgb: 0x3D8FF0)
-    static let money = Color(rgb: 0xF0602F)
+    static let people = Color(rgb: 0x4D9BF5)
+    static let money = Color(rgb: 0xF4703E)
     static let positive = Color(rgb: 0x5EE0A0)
     static let negative = Color(rgb: 0xFF8585)
 

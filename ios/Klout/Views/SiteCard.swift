@@ -20,7 +20,6 @@ struct SiteCard: View {
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
             }
             Sparkline(visitors: figures.points.map { Double($0.visitors) }, revenue: figures.points.map { Double($0.revenueMinor) })
-                .frame(height: 64)
                 .accessibilityHidden(true)
             (Text(Format.count(f.visitors)).fontWeight(.semibold).foregroundStyle(Theme.ink) + Text(f.visitors == 1 ? " visitor" : " visitors")
                 + (f.revenueMinor > 0
@@ -48,37 +47,42 @@ private struct SiteIcon: View {
     }
 }
 
-/// Shape only: each series is drawn against its own peak, with no axis.
+/// Shape only, with no axis. Revenue has its own strip underneath, so the bars
+/// never run into the line.
 private struct Sparkline: View {
     let visitors: [Double]
     let revenue: [Double]
 
+    static func height(_ sold: Bool) -> CGFloat { sold ? 100 : 72 }
+
     var body: some View {
+        let sold = revenue.contains { $0 > 0 }
         Canvas { context, size in
             guard visitors.count > 1 else { return }
-            let step = (size.width - 8) / CGFloat(visitors.count - 1)
+            let floor: CGFloat = 72
+            let spacing = size.width / CGFloat(visitors.count - 1)
+            let bar = min(max(spacing * 0.62, 2), 10)
+            let inset = sold ? max(bar / 2, 4) : 4
+            let step = (size.width - inset * 2) / CGFloat(visitors.count - 1)
             let peak = max(visitors.max() ?? 0, 1), most = max(revenue.max() ?? 0, 1)
-            let points = visitors.enumerated().map { i, v in CGPoint(x: 4 + CGFloat(i) * step, y: size.height - 4 - CGFloat(v / peak) * (size.height - 10)) }
+            let points = visitors.enumerated().map { i, v in CGPoint(x: inset + CGFloat(i) * step, y: floor - 4 - CGFloat(v / peak) * (floor - 14)) }
 
-            var line = Path()
-            line.move(to: points[0])
-            for (a, b) in zip(points, points.dropFirst()) {
-                let middle = (a.x + b.x) / 2
-                line.addCurve(to: b, control1: CGPoint(x: middle, y: a.y), control2: CGPoint(x: middle, y: b.y))
+            LineShape.draw(points, floor: floor, color: Theme.people, width: 2.5, in: context)
+            if let last = points.last {
+                context.fill(LineShape.circle(last, 8), with: .color(Theme.people.opacity(0.28)))
+                context.fill(LineShape.circle(last, 4), with: .color(.white))
             }
-            var area = line
-            area.addLine(to: CGPoint(x: points[points.count - 1].x, y: size.height))
-            area.addLine(to: CGPoint(x: points[0].x, y: size.height))
-            area.closeSubpath()
-            context.fill(area, with: .color(Theme.people.opacity(0.18)))
-
-            let width = min(max(step * 0.55, 2), 10)
-            for (i, r) in revenue.enumerated() where r > 0 && i < points.count {
-                let height = max(CGFloat(r / most) * size.height * 0.55, 3)
-                let bar = CGRect(x: points[i].x - width / 2, y: size.height - height, width: width, height: height)
-                context.fill(Path(roundedRect: bar, cornerRadius: min(2, width / 2)), with: .color(Theme.money))
+            guard sold else { return }
+            for (i, r) in revenue.enumerated() where i < points.count {
+                if r > 0 {
+                    let height = 6 + CGFloat(r / most) * 16
+                    let rect = CGRect(x: points[i].x - bar / 2, y: size.height - height, width: bar, height: height)
+                    context.fill(UnevenRoundedRectangle(topLeadingRadius: bar / 2, topTrailingRadius: bar / 2).path(in: rect), with: .color(Theme.money))
+                } else {
+                    context.fill(LineShape.circle(CGPoint(x: points[i].x, y: size.height - 1.5), min(1.5, step / 4)), with: .color(.white.opacity(0.25)))
+                }
             }
-            context.stroke(line, with: .color(Theme.people), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
         }
+        .frame(height: Self.height(sold))
     }
 }

@@ -176,4 +176,13 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(cards[0].previous.revenueMinor, 100)
         XCTAssertEqual(cards[1].current.visitors, 0)
     }
+
+    func testCurvePassesThroughEveryDayAndNeverDipsUnderZero() {
+        let points = [0, 0, 90, 88, 0, 0].enumerated().map { CGPoint(x: Double($0) * 10, y: 100 - Double($1)) }
+        let curve = Curve.segments(points, floor: 100)
+        XCTAssertEqual(curve.map(\.to), Array(points.dropFirst()))
+        XCTAssertTrue(curve.allSatisfy { $0.control1.y <= 100 && $0.control2.y <= 100 })
+        XCTAssertNotEqual(curve[2].control2.y, points[3].y, "nearly equal days don't make a flat step")
+        XCTAssertTrue(Curve.segments([CGPoint(x: 0, y: 0)], floor: 0).isEmpty)
+    }
 }

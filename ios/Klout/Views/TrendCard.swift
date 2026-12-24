@@ -27,7 +27,7 @@ struct TrendCard: View {
                     CompanionPlot(overview: overview, metric: companion, index: index, pick: pick)
                 }
                 Hairline()
-                DayDetail(overview: overview, index: index, posts: mentions.first { $0.day == days[index] }?.count ?? 0) { picked = $0 }
+                DayDetail(overview: overview, index: index, shown: [metric, companion], posts: mentions.first { $0.day == days[index] }?.count ?? 0) { picked = $0 }
             }
             .panel(padding: 16)
             .sensoryFeedback(.selection, trigger: picked)
@@ -40,32 +40,42 @@ struct TrendCard: View {
         picked = exact ? i : ChartDays.snap(i, to: ChartDays.markers(mentions, in: days), in: days)
     }
 
+    /// The picked day's numbers. They name the colours too, so there's no other legend.
     private var legend: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 16) { keys }
-            VStack(alignment: .leading, spacing: 6) { keys }
+        VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 16) {
+                    figure(metric, line: true, .leading)
+                    Spacer(minLength: 0)
+                    if let companion { figure(companion, line: false, .trailing) }
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    figure(metric, line: true, .leading)
+                    if let companion { figure(companion, line: false, .leading) }
+                }
+            }
+            if overview.hasBefore {
+                HStack(spacing: 7) {
+                    HStack(spacing: 4) { ForEach(0..<4, id: \.self) { _ in Circle().fill(Color.white.opacity(0.5)).frame(width: 3, height: 3) } }
+                    Text("The period before")
+                }
+                .font(.subheadline).foregroundStyle(Theme.secondary)
+            }
         }
-        .font(.subheadline).foregroundStyle(Theme.secondary)
-        .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private var keys: some View {
-        HStack(spacing: 7) {
-            Capsule().fill(metric.color).frame(width: 16, height: 4)
-            Text(metric.label).foregroundStyle(Theme.ink)
-        }
-        if let companion {
+    private func figure(_ m: Metric, line: Bool, _ side: HorizontalAlignment) -> some View {
+        VStack(alignment: side, spacing: 2) {
             HStack(spacing: 7) {
-                RoundedRectangle(cornerRadius: 3).fill(companion.color).frame(width: 9, height: 13)
-                Text(companion.label).foregroundStyle(Theme.ink)
+                RoundedRectangle(cornerRadius: line ? 5 : 3).fill(m.color).frame(width: 10, height: 10)
+                Text(m.label).font(.subheadline).foregroundStyle(Theme.secondary)
             }
+            Text(m.format(Summary(point: overview.points[index]).value(m), currency: overview.currency))
+                .font(.largeTitle.weight(.semibold)).tracking(-0.6).monospacedDigit().foregroundStyle(Theme.ink)
+                .contentTransition(.numericText())
         }
-        if overview.hasBefore {
-            HStack(spacing: 7) {
-                HStack(spacing: 3) { ForEach(0..<3, id: \.self) { _ in Capsule().fill(Color.white.opacity(0.45)).frame(width: 5, height: 2) } }
-                Text("Before")
-            }
-        }
+        .fixedSize()
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -118,7 +128,7 @@ private struct PlotFrame: ViewModifier {
             }
             .chartYAxis {
                 AxisMarks(position: .trailing, values: .automatic(desiredCount: ticks)) { v in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [3, 4])).foregroundStyle(Theme.hairline)
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1)).foregroundStyle(Color.white.opacity(0.08))
                     AxisValueLabel {
                         if let n = v.as(Double.self) {
                             Text(n.formatted(.number.notation(.compactName)) + suffix).font(.footnote).monospacedDigit().foregroundStyle(Theme.secondary)
@@ -154,33 +164,28 @@ private struct MainPlot: View {
         // Room above the highest point for the pictures.
         let top = max((values + before).max() ?? 0, metric == .conversion ? 5 : 1) * (markers.isEmpty ? 1.1 : 1.3)
         Chart {
-            ForEach(before.indices, id: \.self) { i in
-                LineMark(x: .value("Day", Double(i)), y: .value(metric.label, before[i]), series: .value("Period", "before"))
-                    .foregroundStyle(Color.white.opacity(0.35)).lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, dash: [2, 6]))
-                    .interpolationMethod(.monotone)
-            }
-            ForEach(values.indices, id: \.self) { i in
-                AreaMark(x: .value("Day", Double(i)), y: .value(metric.label, values[i]))
-                    .foregroundStyle(LinearGradient(colors: [metric.color.opacity(0.38), metric.color.opacity(0)], startPoint: .top, endPoint: .bottom))
-                    .interpolationMethod(.monotone)
-            }
-            ForEach(values.indices.dropLast(values.count > 1 ? 1 : 0), id: \.self) { i in
-                LineMark(x: .value("Day", Double(i)), y: .value(metric.label, values[i]), series: .value("Period", "now"))
-                    .foregroundStyle(metric.color).lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                    .interpolationMethod(.monotone)
-            }
-            // Today isn't over, so its stretch is dashed.
-            ForEach(values.indices.suffix(2), id: \.self) { i in
-                LineMark(x: .value("Day", Double(i)), y: .value(metric.label, values[i]), series: .value("Period", "today"))
-                    .foregroundStyle(metric.color).lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round, dash: [1, 6]))
-            }
             RuleMark(x: .value("Day", Double(index))).foregroundStyle(Color.white.opacity(0.4)).lineStyle(StrokeStyle(lineWidth: 1))
             if values.indices.contains(index) {
-                PointMark(x: .value("Day", Double(index)), y: .value(metric.label, values[index])).foregroundStyle(Color.white).symbolSize(150)
-                PointMark(x: .value("Day", Double(index)), y: .value(metric.label, values[index])).foregroundStyle(metric.color).symbolSize(70)
+                PointMark(x: .value("Day", Double(index)), y: .value(metric.label, values[index])).foregroundStyle(metric.color.opacity(0.3)).symbolSize(380)
+                PointMark(x: .value("Day", Double(index)), y: .value(metric.label, values[index])).foregroundStyle(Color.white).symbolSize(95)
             }
         }
         .modifier(PlotFrame(days: days, top: top, ticks: 4, suffix: metric == .conversion ? "%" : "", showsDates: showsDates, pick: pick))
+        .chartBackground { proxy in
+            GeometryReader { g in
+                if let anchor = proxy.plotFrame {
+                    let plot = g[anchor]
+                    let place = { (v: [Double]) in
+                        v.enumerated().compactMap { i, y in proxy.position(for: (x: Double(i), y: y)).map { CGPoint(x: plot.minX + $0.x, y: plot.minY + $0.y) } }
+                    }
+                    let now = place(values), then = place(before)
+                    Canvas { context, _ in
+                        context.stroke(LineShape.path(then, floor: plot.maxY), with: .color(.white.opacity(0.38)), style: LineShape.dots(2))
+                        LineShape.draw(now, floor: plot.maxY, color: metric.color, width: 3, in: context)
+                    }
+                }
+            }
+        }
         .chartOverlay { proxy in
             GeometryReader { g in
                 if let anchor = proxy.plotFrame {
@@ -213,11 +218,17 @@ private struct CompanionPlot: View {
     var body: some View {
         let values = overview.values(metric, overview.points)
         let count = values.count
+        let bar: CGFloat = count <= 7 ? 20 : count <= 31 ? 6 : 2
         Chart {
             ForEach(values.indices, id: \.self) { i in
-                BarMark(x: .value("Day", Double(i)), y: .value(metric.label, values[i]), width: .fixed(count <= 7 ? 24 : count <= 31 ? 6 : 2))
-                    .foregroundStyle(metric.color.opacity(i == index ? 1 : 0.65))
-                    .cornerRadius(count <= 7 ? 5 : 1.5)
+                if values[i] > 0 {
+                    BarMark(x: .value("Day", Double(i)), y: .value(metric.label, values[i]), width: .fixed(bar))
+                        .foregroundStyle(metric.color.opacity(i == index ? 1 : 0.6))
+                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: bar / 2, topTrailingRadius: bar / 2))
+                } else {
+                    // A quiet day still has its place on the line.
+                    PointMark(x: .value("Day", Double(i)), y: .value(metric.label, 0)).foregroundStyle(Color.white.opacity(0.25)).symbolSize(count <= 31 ? 7 : 2)
+                }
             }
             RuleMark(x: .value("Day", Double(index))).foregroundStyle(Color.white.opacity(0.4)).lineStyle(StrokeStyle(lineWidth: 1))
         }
@@ -267,6 +278,8 @@ struct Avatar: View {
 private struct DayDetail: View {
     let overview: Overview
     let index: Int
+    /// Already above the chart.
+    let shown: [Metric?]
     let posts: Int
     let go: (Int) -> Void
     @Environment(AppModel.self) private var model
@@ -291,9 +304,8 @@ private struct DayDetail: View {
                 CircleButton(icon: "chevron.right", label: "Next day") { go(index + 1) }.disabled(isToday)
             }
             VStack(spacing: 0) {
-                ForEach([Metric.visitors, .revenue, .rpv, .conversion]) { m in
+                ForEach([Metric.visitors, .revenue, .rpv, .conversion].filter { !shown.contains($0) }) { m in
                     HStack(spacing: 10) {
-                        if m == .visitors || m == .revenue { RoundedRectangle(cornerRadius: 3).fill(m.color).frame(width: 12, height: 12) }
                         Text(m.label).foregroundStyle(Theme.secondary)
                         Spacer(minLength: 8)
                         Text(m.format(Summary(point: point).value(m), currency: overview.currency)).fontWeight(.semibold).monospacedDigit().foregroundStyle(Theme.ink)
