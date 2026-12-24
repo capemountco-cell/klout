@@ -247,10 +247,10 @@ actor Backend {
         let now = Date()
         let ids = sites.map(\.id.uuidString)
         let start = period.start(now: now), before = period.previousStart(now: now)
-        func totals(_ from: Date, _ to: Date) async throws -> Totals {
+        @Sendable func totals(_ from: Date, _ to: Date) async throws -> Totals {
             try await rpc("klout_stats_totals", ["_site_ids": ids, "_from": PostgresDate.string(from), "_to": PostgresDate.string(to)])
         }
-        func breakdown(_ d: Dimension) async throws -> (String, [BreakdownRow]) {
+        @Sendable func breakdown(_ d: Dimension) async throws -> (String, [BreakdownRow]) {
             (d.rawValue, try await rpc("klout_stats_breakdown", [
                 "_site_ids": ids, "_from": PostgresDate.string(start), "_to": PostgresDate.string(now), "_dimension": d.rawValue, "_limit": 8,
             ]))
