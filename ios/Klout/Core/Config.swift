@@ -7,5 +7,5 @@ enum Config {
     static let publishableKey = "sb_publishable_2DraoIRP7pOVEWa6syJeFQ_iA6qyw5M"
     static let collectorURL = supabaseURL + "/functions/v1/klout-collect"
     static let rankTask = "site.klout.app.ranks"
-    static let rankDepth = 30
+    static let rankDepth = 100
 }

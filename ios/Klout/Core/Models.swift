@@ -190,7 +190,7 @@ struct RankAlert: Codable, Identifiable, Hashable {
         let to = toPosition.map { "#\($0)" } ?? "–"
         switch kind {
         case "entered": return "Now ranking at \(to) on Google"
-        case "dropped": return "Dropped out of the top 30, was \(from)"
+        case "dropped": return "Dropped out of the top \(Config.rankDepth), was \(from)"
         case "top10_in": return "Reached the top 10: \(from) to \(to)"
         case "top10_out": return "Left the top 10: \(from) to \(to)"
         case "up": return "Moved up: \(from) to \(to)"

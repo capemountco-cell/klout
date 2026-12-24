@@ -44,7 +44,7 @@ actor Backend {
     private var signingIn: Task<Session, Error>?
     private let http: URLSession = {
         let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 30
+        c.timeoutIntervalForRequest = 90 // a full top-100 rank check takes a while
         return URLSession(configuration: c)
     }()
 

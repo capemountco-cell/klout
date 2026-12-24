@@ -7,7 +7,10 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { findDomain, type Organic } from "./rank.ts";
 
-const PAGES = 3; // 10 results each, one Serper credit per page
+// Google's top 100: ten pages, one Serper credit each. Serper no longer returns
+// more than a page per request, so stop at the first page that has the site.
+const PAGES = 10;
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const cors = {
   "access-control-allow-origin": "*",
@@ -59,7 +62,7 @@ Deno.serve(async (req) => {
   }
 
   const { data: jobs, error } = await admin.rpc("klout_claim_keywords", {
-    _keyword_id: keywordId, _limit: keywordId ? 1 : 40, _credits: PAGES,
+    _keyword_id: keywordId, _limit: keywordId ? 1 : 25, _credits: PAGES,
   });
   if (error) return reply({ error: "could not load keywords" }, 500);
 
@@ -95,8 +98,14 @@ Deno.serve(async (req) => {
     if (error) console.error("record", error.message);
   };
   const queue = [...((jobs ?? []) as Job[])];
-  await Promise.all(Array.from({ length: 5 }, async () => {
+  const work = Promise.all(Array.from({ length: 8 }, async () => {
     for (let job = queue.shift(); job; job = queue.shift()) await run(job);
   }));
+  // The schedule doesn't wait for an answer; a member asking for a check does.
+  if (!keywordId) {
+    EdgeRuntime.waitUntil(work);
+    return reply({ claimed: jobs?.length ?? 0 }, 202);
+  }
+  await work;
   return reply({ checked, failed, claimed: jobs?.length ?? 0 });
 });

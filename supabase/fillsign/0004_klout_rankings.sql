@@ -115,7 +115,7 @@ begin
     exit when v_total + _credits > 1000;
     insert into klout_rank_usage as u (workspace_id, credits) values (r.workspace_id, _credits)
       on conflict (workspace_id, day) do update set credits = u.credits + _credits
-        where u.credits + _credits <= 120
+        where u.credits + _credits <= 300
       returning true into v_ok;
     continue when v_ok is not true;
     v_total := v_total + _credits;

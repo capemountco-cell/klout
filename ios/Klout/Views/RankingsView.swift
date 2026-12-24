@@ -249,10 +249,10 @@ private struct RankChart: View {
                     }
                 }
             }
-            .chartYScale(domain: Double(-worst) - 0.5 ... 0)
+            .chartYScale(domain: Double(-worst) * 1.05 ... 0)
             .chartXSelection(value: $selected)
             .chartYAxis {
-                AxisMarks(values: worst <= 10 ? [-1, -5, -10] : [-1, -10, -20, -30]) { v in
+                AxisMarks(values: worst <= 10 ? [-1, -5, -10] : worst <= 30 ? [-1, -10, -20, -30] : [-1, -25, -50, -75, -100]) { v in
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(Theme.hairline)
                     AxisValueLabel { if let n = v.as(Int.self) { Text("#\(-n)").foregroundStyle(Theme.secondary) } }
                 }
