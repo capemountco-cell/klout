@@ -154,6 +154,7 @@ final class LiveFlowTests: XCTestCase {
         tab("sites")
         XCTAssertTrue(app.buttons["siteRow"].firstMatch.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["siteRow"].firstMatch.label.contains("xtube.fit"))
+        XCTAssertTrue(app.buttons["siteRow"].firstMatch.label.contains("Last visit"), "the visit shows on the list")
         app.buttons["siteRow"].firstMatch.tap()
         let remove = app.buttons["Delete website"].firstMatch
         XCTAssertTrue(remove.waitForExistence(timeout: 10))

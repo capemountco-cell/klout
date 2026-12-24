@@ -410,7 +410,8 @@ private struct RankChart: View {
             .chartXScale(range: .plotDimension(padding: 10))
             .chartXSelection(value: $selected)
             .chartYAxis {
-                AxisMarks(values: worst <= 10 ? [-1, -5, -10] : worst <= 30 ? [-1, -10, -20, -30] : [-1, -25, -50, -75, -100]) { v in
+                // Only marks inside the plot: Charts draws the others below it.
+                AxisMarks(values: (worst <= 10 ? [-1, -5, -10] : worst <= 40 ? [-1, -10, -20, -30, -40] : [-1, -25, -50, -75, -100]).filter { -$0 <= worst }) { v in
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(Theme.hairline)
                     AxisValueLabel { if let n = v.as(Int.self) { Text("#\(-n)").font(.footnote).foregroundStyle(Theme.secondary) } }
                 }

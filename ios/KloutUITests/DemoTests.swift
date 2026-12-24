@@ -20,7 +20,9 @@ final class DemoTests: XCTestCase {
 
     private func checkTargets(_ screen: String) {
         let bars = app.navigationBars.buttons.allElementsBoundByIndex.map(\.frame)
-        for b in app.buttons.allElementsBoundByIndex where b.exists && b.isHittable && !bars.contains(b.frame) {
+        // Asking whether something off screen can be tapped is an error, not a no.
+        let screenFrame = app.frame
+        for b in app.buttons.allElementsBoundByIndex where b.exists && screenFrame.contains(CGPoint(x: b.frame.midX, y: b.frame.midY)) && b.isHittable && !bars.contains(b.frame) {
             XCTAssertGreaterThanOrEqual(min(b.frame.width, b.frame.height), 44, "\(screen): “\(b.label)” is too small to tap")
         }
     }
@@ -48,7 +50,7 @@ final class DemoTests: XCTestCase {
         let before = chart.frame.minY
         chart.swipeUp(velocity: .slow)
         XCTAssertLessThan(chart.frame.minY, before - 40, "a swipe on the chart scrolls the page")
-        chart.swipeDown(velocity: .slow)
+        app.swipeDown(velocity: .slow)
 
         // Back to today, which has posts.
         for _ in 0..<40 where app.buttons["Next day"].isEnabled { app.buttons["Next day"].tap() }
