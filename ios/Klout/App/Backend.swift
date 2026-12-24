@@ -238,6 +238,11 @@ actor Backend {
         @Sendable func totals(_ from: Date, _ to: Date) async throws -> Totals {
             try await rpc("klout_stats_totals", ["_site_ids": ids, "_from": PostgresDate.string(from), "_to": PostgresDate.string(to)])
         }
+        @Sendable func visitors(_ from: Date, _ to: Date) async throws -> [UUID: Int] {
+            struct Row: Decodable { let siteId: UUID; let visitors: Int }
+            let rows: [Row] = try await rpc("klout_site_visitors", ["_site_ids": ids, "_from": PostgresDate.string(from), "_to": PostgresDate.string(to)])
+            return Dictionary(uniqueKeysWithValues: rows.map { ($0.siteId, $0.visitors) })
+        }
         @Sendable func breakdown(_ d: Dimension) async throws -> (String, [BreakdownRow]) {
             (d.rawValue, try await rpc("klout_stats_breakdown", [
                 "_site_ids": ids, "_from": PostgresDate.string(start), "_to": PostgresDate.string(now), "_dimension": d.rawValue, "_limit": 8,
@@ -253,10 +258,12 @@ actor Backend {
         async let goal = breakdown(.goal)
 
         let currencies = Dictionary(uniqueKeysWithValues: sites.map { ($0.id, $0.currency) })
-        let points = Series.combine(try await daily, currencies: currencies, currency: currency)
+        let series = try await daily
+        let points = Series.combine(series, currencies: currencies, currency: currency)
         let first = Period.day(start)
         let split = (points.filter { $0.day >= first }, points.filter { $0.day < first })
         let t = try await current
+        let each = sites.count > 1 ? SiteFigures.split(series, from: first, visitors: try await visitors(start, now), before: try await visitors(before, start.addingTimeInterval(-1))) : nil
         return Overview(
             points: split.0,
             current: Summary(points: split.0, visitors: t.visitors),
@@ -266,7 +273,8 @@ actor Backend {
             currency: currency,
             mixedCurrency: Set(currencies.values).count > 1,
             loadedAt: now,
-            before: split.1)
+            before: split.1,
+            sites: each)
     }
 
     func live(sites: [Site]) async throws -> LiveSnapshot {

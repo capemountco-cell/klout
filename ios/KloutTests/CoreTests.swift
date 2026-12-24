@@ -165,4 +165,15 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(PageLink.url(domain: nil, path: "/"))
         for bad in [".evil.com/", "@evil.com/", ":81/", "evil", ""] { XCTAssertNil(PageLink.url(domain: "xtube.fit", path: bad), bad) }
     }
+
+    func testSiteCardsSplitPeriodsAndPutTheBusiestFirst() {
+        let a = UUID(), b = UUID()
+        let series = [a, b].map { SiteSeries(siteId: $0, series: [DailyPoint(day: "2026-01-01", revenueMinor: 100), DailyPoint(day: "2026-01-02", revenueMinor: 300)]) }
+        let cards = SiteFigures.split(series, from: "2026-01-02", visitors: [b: 7], before: [b: 5, a: 2])
+        XCTAssertEqual(cards.map(\.siteId), [b, a])
+        XCTAssertEqual(cards[0].points.map(\.day), ["2026-01-02"])
+        XCTAssertEqual(cards[0].current.revenueMinor, 300)
+        XCTAssertEqual(cards[0].previous.revenueMinor, 100)
+        XCTAssertEqual(cards[1].current.visitors, 0)
+    }
 }

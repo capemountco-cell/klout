@@ -30,6 +30,8 @@ next to other apps that share that project.
 - `0007_klout_live_feed.sql`: keeps page-speed readings out of the Live feed.
 - `0008_klout_open_pages.sql`: tells the app which site a page or error belongs to.
 
+- `0009_klout_site_visitors.sql`: visitors per site, for the cards on the overview.
+
 All of it is already applied and deployed. The SQL lives outside
 `supabase/migrations` so Lovable never tries to run it against a Cloud database.
 

@@ -6,6 +6,10 @@ enum Demo {
     static let on = ProcessInfo.processInfo.arguments.contains("-demo")
     static let site = Site(id: UUID(), name: "xtube.fit", domain: "xtube.fit", currency: "USD", allowedHosts: ["xtube.fit"],
                            lastEventAt: Date(), createdAt: Date(), keys: [TrackingKey(publicKey: "rv_demo", revokedAt: nil)])
+    static let sites = ProcessInfo.processInfo.arguments.contains("-demo-sites") ? [site, other("xvideo.it.com"), other("a-much-longer-name.example.com")] : [site]
+    private static func other(_ domain: String) -> Site {
+        Site(id: UUID(), name: domain, domain: domain, currency: "USD", allowedHosts: [domain], lastEventAt: nil, createdAt: Date(), keys: [])
+    }
     static let term = MentionTerm(id: UUID(), siteId: site.id, term: "xtube", lastError: nil, lastCheckedAt: Date())
 
     private static func points(_ period: Period, back: Int) -> [DailyPoint] {
@@ -21,13 +25,19 @@ enum Demo {
         }
     }
 
-    static func overview(_ period: Period) -> Overview {
+    static func overview(_ period: Period, all: Bool) -> Overview {
         let now = points(period, back: 0), before = points(period, back: 1)
         return Overview(points: now, current: Summary(points: now, visitors: now.reduce(0) { $0 + $1.visitors }),
                         previous: Summary(points: before, visitors: before.reduce(0) { $0 + $1.visitors }),
                         totals: Totals(visitors: 9000, sessions: 11000, bouncedSessions: 5300, avgDurationSeconds: 117, pagesPerVisit: 2.4, goalCompletions: 212),
                         breakdowns: ["utm_source": [.init(key: "google", visitors: 4210), .init(key: "x.com", visitors: 2380), .init(key: "direct", visitors: 1904), .init(key: "newsletter", visitors: 506)]],
-                        currency: "USD", mixedCurrency: false, loadedAt: Date(), before: before)
+                        currency: "USD", mixedCurrency: false, loadedAt: Date(), before: before,
+                        sites: all ? SiteFigures.split(sites.enumerated().map { i, s in
+                            SiteSeries(siteId: s.id, series: (before + now).map { p in
+                                DailyPoint(day: p.day, visitors: p.visitors / (i * 3 + 1), revenueMinor: i == 2 ? 0 : p.revenueMinor / (i + 1), purchases: p.purchases)
+                            })
+                        }, from: now[0].day, visitors: Dictionary(uniqueKeysWithValues: sites.enumerated().map { ($1.id, 9000 / ($0 * 3 + 1)) }),
+                                                       before: Dictionary(uniqueKeysWithValues: sites.enumerated().map { ($1.id, 7000 + $0 * 100) })) : nil)
     }
 
     static func days(_ period: Period) -> [MentionDay] {

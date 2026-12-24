@@ -6,6 +6,8 @@ enum Period: Int, CaseIterable, Identifiable, Codable {
     var id: Int { rawValue }
     var label: String { "\(rawValue)D" }
     var days: Int { rawValue }
+    /// Ends the sentence on the overview.
+    var phrase: String { "in the last \(rawValue) days" }
 
     static let utc: Calendar = {
         var c = Calendar(identifier: .gregorian)

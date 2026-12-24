@@ -74,7 +74,9 @@ final class AppModel {
 
     func loadSites() async {
         #if DEBUG
-        if Demo.on { (sites, siteID, phase) = ([Demo.site], nil, .ready); return }
+        if Demo.on { (sites, phase) = (Demo.sites, .ready)
+            if !sites.contains(where: { $0.id == siteID }) { siteID = nil }
+            return }
         #endif
         do {
             sites = try await backend.sites()
@@ -113,7 +115,7 @@ final class AppModel {
     func loadOverview() async {
         #if DEBUG
         if Demo.on {
-            (overview, mentionDays, terms, termsLoaded, online) = (Demo.overview(period), Demo.days(period), [Demo.term], true, 12)
+            (overview, mentionDays, terms, termsLoaded, online) = (Demo.overview(period, all: selectedSites.count > 1), Demo.days(period), [Demo.term], true, 12)
             return
         }
         #endif

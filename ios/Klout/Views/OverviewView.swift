@@ -5,6 +5,7 @@ struct OverviewView: View {
     @AppStorage("metric") private var metricID = Metric.revenue.rawValue
     @AppStorage("tab") private var tab = AppTab.overview.rawValue
     @State private var following = false
+    @State private var adding = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("dimension") private var dimensionID = Dimension.source.rawValue
 
@@ -16,8 +17,25 @@ struct OverviewView: View {
         @Bindable var model = model
         NavigationStack {
             Screen(refresh: { await model.loadSites(); await model.loadOverview() }) {
-                ScopeMenu()
+                if model.siteID == nil || model.sites.count == 1 {
+                    Button { adding = true } label: {
+                        Label("Website", systemImage: "plus").font(.callout.weight(.semibold)).foregroundStyle(Theme.ink)
+                            .padding(.horizontal, 18).frame(minHeight: Theme.tap)
+                            .background(Theme.raised, in: Capsule())
+                            .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 1))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(PressableCard()).accessibilityLabel("Add website")
+                } else { ScopeMenu() }
             } content: {
+                if model.siteID != nil, model.sites.count > 1 {
+                    Button { withAnimation(.snappy) { model.siteID = nil } } label: {
+                        Label("All sites", systemImage: "chevron.left").font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                            .frame(maxWidth: .infinity, minHeight: Theme.tap, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableCard()).accessibilityIdentifier("allSites")
+                }
+                if let o = model.overview { greeting(o) }
                 Chips(options: Period.allCases.map { ($0, $0.label) }, selection: $model.period)
                 if let error = model.overviewError { Notice(icon: "wifi.exclamationmark", text: error) }
                 if let o = model.overview {
@@ -27,11 +45,36 @@ struct OverviewView: View {
                 }
             }
             .task(id: Scope(site: model.siteID, period: model.period, count: model.sites.count)) { await model.loadOverview() }
+            .sheet(isPresented: $adding) { AddSiteSheet() }
             .sheet(isPresented: $following) { FollowSheet(siteID: model.siteID) }
         }
     }
 
+    /// The two numbers that matter most, as a sentence.
+    private func greeting(_ o: Overview) -> some View {
+        let quiet = Color.white.opacity(0.55)
+        func strong(_ s: String) -> Text { Text(s).foregroundStyle(Theme.ink) }
+        let visitors = strong("\(Format.count(o.current.visitors)) \(o.current.visitors == 1 ? "visitor" : "visitors")")
+        let money = o.current.revenueMinor > 0
+            ? Text(" and made ").foregroundStyle(quiet) + strong(Format.money(minor: Double(o.current.revenueMinor), currency: o.currency, compact: true)) : Text("")
+        return (Text("You got ").foregroundStyle(quiet) + visitors + money + Text(" \(model.period.phrase).").foregroundStyle(quiet))
+            .font(.title.weight(.semibold)).tracking(-0.5).monospacedDigit()
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("greeting")
+    }
+
     @ViewBuilder private func content(_ o: Overview) -> some View {
+        if model.siteID == nil, let each = o.sites, each.count > 1 {
+            ForEach(each) { f in
+                if let site = model.sites.first(where: { $0.id == f.siteId }) {
+                    Button { withAnimation(.snappy) { model.siteID = site.id } } label: { SiteCard(site: site, figures: f) }
+                        .buttonStyle(PressableCard())
+                        .accessibilityIdentifier("siteCard")
+                }
+            }
+            SectionTitle("All sites together").padding(.top, 16)
+        }
         if let online = model.online {
             Button { tab = AppTab.live.rawValue } label: {
                 HStack(spacing: 12) {

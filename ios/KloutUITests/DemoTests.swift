@@ -66,6 +66,23 @@ final class DemoTests: XCTestCase {
         checkTargets("Settings")
     }
 
+    func testAllSites() {
+        app.launchArguments.append("-demo-sites")
+        app.launch()
+        let card = app.buttons["siteCard"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 30))
+        XCTAssertEqual(app.buttons.matching(identifier: "siteCard").count, 3)
+        shot("demo-09-all-sites")
+        checkTargets("All sites")
+        card.tap()
+        let back = app.buttons["allSites"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "a card opens its site")
+        shot("demo-10-one-site")
+        checkTargets("One site")
+        back.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+    }
+
     func testOtherNumbers() {
         app.launchArguments = ["-demo", "-tab", "overview", "-metric", "revenue", "-period", "7"]
         app.launch()
