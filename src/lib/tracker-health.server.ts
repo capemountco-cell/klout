@@ -7,7 +7,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Database } from "@/integrations/supabase/types";
+import type { Database } from "@/lib/supabase/types";
 import {
   ERROR_FIXES,
   ERROR_LABELS,
@@ -33,7 +33,7 @@ type SiteRow = {
 
 async function requireSite(db: DB, siteId: string): Promise<SiteRow> {
   const { data } = await db
-    .from("sites")
+    .from("klout_sites")
     .select("id, name, domain, allowed_hosts, last_event_at")
     .eq("id", siteId)
     .maybeSingle();
@@ -43,7 +43,7 @@ async function requireSite(db: DB, siteId: string): Promise<SiteRow> {
 
 async function publicKeyFor(db: DB, siteId: string): Promise<string | null> {
   const { data } = await db
-    .from("tracking_keys")
+    .from("klout_tracking_keys")
     .select("public_key, revoked_at")
     .eq("site_id", siteId)
     .is("revoked_at", null)
@@ -59,9 +59,10 @@ export async function loadTrackerHealth(db: DB, siteId: string) {
   const site = await requireSite(db, siteId);
   const since = new Date(Date.now() - 86_400_000).toISOString();
 
-  const [recent, lastAccepted, lastRejected, everRow, diag, key] = await Promise.all([
+  const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const [recent, lastAccepted, lastRejected, everRow, diag, key, botRows] = await Promise.all([
     db
-      .from("ingest_log")
+      .from("klout_ingest_log")
       .select("accepted, error_category, tracker_version, hostname")
       .eq("site_id", siteId)
       .eq("is_diagnostic", false)
@@ -69,7 +70,7 @@ export async function loadTrackerHealth(db: DB, siteId: string) {
       .order("occurred_at", { ascending: false })
       .limit(2000),
     db
-      .from("ingest_log")
+      .from("klout_ingest_log")
       .select("occurred_at, path, event_type, tracker_version, hostname")
       .eq("site_id", siteId)
       .eq("accepted", true)
@@ -78,19 +79,24 @@ export async function loadTrackerHealth(db: DB, siteId: string) {
       .limit(1)
       .maybeSingle(),
     db
-      .from("ingest_log")
+      .from("klout_ingest_log")
       .select("occurred_at, error_category, detail")
       .eq("site_id", siteId)
       .eq("accepted", false)
       .order("occurred_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    db
-      .from("events")
-      .select("id", { count: "exact", head: true })
-      .eq("site_id", siteId),
-    db.from("site_diagnostics").select("*").eq("site_id", siteId).maybeSingle(),
+    db.from("klout_events").select("id", { count: "exact", head: true }).eq("site_id", siteId),
+    db.from("klout_site_diagnostics").select("*").eq("site_id", siteId).maybeSingle(),
     publicKeyFor(db, siteId),
+    db
+      .from("klout_ingest_log")
+      .select("occurred_at, bot_name, country, path, referrer_host")
+      .eq("site_id", siteId)
+      .eq("error_category", "bot_filtered")
+      .gte("occurred_at", weekAgo)
+      .order("occurred_at", { ascending: false })
+      .limit(5000),
   ]);
 
   const rows = recent.data ?? [];
@@ -108,8 +114,8 @@ export async function loadTrackerHealth(db: DB, siteId: string) {
     tally.set(r.error_category, (tally.get(r.error_category) ?? 0) + 1);
   }
   const topRejection =
-    (Array.from(tally.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] as ErrorCategory | undefined) ??
-    null;
+    (Array.from(tally.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] as
+      ErrorCategory | undefined) ?? null;
 
   const everReceived = (everRow.count ?? 0) > 0 || Boolean(lastAccepted.data);
   const diagnostic = diag.data
@@ -184,6 +190,71 @@ export async function loadTrackerHealth(db: DB, siteId: string) {
     observedHostname,
     publicKey: key,
     diagnostic,
+    automated: summarizeAutomated(botRows.data ?? []),
+  };
+}
+
+type BotRow = {
+  occurred_at: string;
+  bot_name: string | null;
+  country: string | null;
+  path: string | null;
+  referrer_host: string | null;
+};
+
+function top(values: (string | null)[], n: number) {
+  const tally = new Map<string, number>();
+  for (const v of values) {
+    const key = v || "Unknown";
+    tally.set(key, (tally.get(key) ?? 0) + 1);
+  }
+  return Array.from(tally.entries())
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, n);
+}
+
+/**
+ * Who the filtered automated traffic was, over the last 7 days. A spike in
+ * another tool's "users" is usually one of these: naming the client, its
+ * country, the pages it walked and the hour it arrived answers "what was that?".
+ */
+export function summarizeAutomated(rows: BotRow[]) {
+  const byHour = new Map<string, number>();
+  for (const r of rows) {
+    const hour = r.occurred_at.slice(0, 13) + ":00:00Z";
+    byHour.set(hour, (byHour.get(hour) ?? 0) + 1);
+  }
+  const peak = Array.from(byHour.entries()).sort((a, b) => b[1] - a[1])[0] ?? null;
+  const peakRows = peak ? rows.filter((r) => r.occurred_at.startsWith(peak[0].slice(0, 13))) : [];
+  return {
+    total: rows.length,
+    clients: top(
+      rows.map((r) => r.bot_name),
+      6,
+    ),
+    countries: top(
+      rows.map((r) => r.country),
+      5,
+    ),
+    paths: top(
+      rows.map((r) => r.path),
+      5,
+    ),
+    referrers: top(
+      rows.map((r) => r.referrer_host ?? "none"),
+      4,
+    ),
+    peakHour: peak
+      ? {
+          hour: peak[0],
+          count: peak[1],
+          clients: top(
+            peakRows.map((r) => r.bot_name),
+            3,
+          ),
+        }
+      : null,
   };
 }
 
@@ -202,7 +273,7 @@ export async function loadIngestLog(
   const since = new Date(Date.now() - args.hours * 3_600_000).toISOString();
 
   let query = db
-    .from("ingest_log")
+    .from("klout_ingest_log")
     .select(
       "id, occurred_at, accepted, is_diagnostic, event_type, path, status, error_category, detail, hostname, tracker_version",
     )
@@ -242,7 +313,7 @@ export async function runInstallationCheck(db: DB, siteId: string) {
   const key = await publicKeyFor(db, siteId);
 
   const { data: previous } = await db
-    .from("site_diagnostics")
+    .from("klout_site_diagnostics")
     .select("last_check_at")
     .eq("site_id", siteId)
     .maybeSingle();
@@ -254,18 +325,18 @@ export async function runInstallationCheck(db: DB, siteId: string) {
   }
 
   const host = site.domain ?? site.allowed_hosts?.[0] ?? null;
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
   if (!host) {
-    await supabaseAdmin.from("site_diagnostics").upsert({
-      site_id: siteId,
-      last_check_at: new Date().toISOString(),
-      checked_url: null,
-      script_found: false,
-      key_found: false,
-      http_status: null,
-      error_category: "blocked",
-      detail: "No domain is configured for this website, so there is no page to inspect.",
+    await db.rpc("klout_save_diagnostic", {
+      _site_id: siteId,
+      _d: {
+        checked_url: null,
+        script_found: false,
+        key_found: false,
+        http_status: null,
+        error_category: "blocked",
+        detail: "No domain is configured for this website, so there is no page to inspect.",
+      },
     });
     return {
       rateLimited: false as const,
@@ -316,17 +387,18 @@ export async function runInstallationCheck(db: DB, siteId: string) {
     detail = `Could not load ${url}: ${(error as Error).message}`;
   }
 
-  await supabaseAdmin.from("site_diagnostics").upsert({
-    site_id: siteId,
-    last_check_at: new Date().toISOString(),
-    checked_url: url,
-    script_found: scriptFound,
-    key_found: keyFound,
-    http_status: status,
-    error_category: category,
-    detail: sanitizeDetail(detail),
-    observed_hostname: hostnameOf(url),
-    tracker_version: version,
+  await db.rpc("klout_save_diagnostic", {
+    _site_id: siteId,
+    _d: {
+      checked_url: url,
+      script_found: scriptFound,
+      key_found: keyFound,
+      http_status: status,
+      error_category: category,
+      detail: sanitizeDetail(detail),
+      observed_hostname: hostnameOf(url),
+      tracker_version: version,
+    },
   });
 
   return {
@@ -344,7 +416,6 @@ export async function runInstallationCheck(db: DB, siteId: string) {
 export async function runTestEvent(db: DB, siteId: string, origin: string) {
   const site = await requireSite(db, siteId);
   const key = await publicKeyFor(db, siteId);
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
   if (!key) {
     return {
@@ -356,7 +427,7 @@ export async function runTestEvent(db: DB, siteId: string, origin: string) {
   }
 
   const { data: last } = await db
-    .from("ingest_log")
+    .from("klout_ingest_log")
     .select("occurred_at")
     .eq("site_id", siteId)
     .eq("is_diagnostic", true)
@@ -367,7 +438,12 @@ export async function runTestEvent(db: DB, siteId: string, origin: string) {
     last?.occurred_at &&
     Date.now() - new Date(last.occurred_at).getTime() < TEST_EVENT_COOLDOWN_MS
   ) {
-    return { ok: false as const, rateLimited: true as const, status: 429, message: "Wait 30 seconds between test events." };
+    return {
+      ok: false as const,
+      rateLimited: true as const,
+      status: 429,
+      message: "Wait 30 seconds between test events.",
+    };
   }
 
   const host = site.allowed_hosts?.[0] ?? site.domain ?? hostnameOf(origin) ?? "localhost";
@@ -379,7 +455,7 @@ export async function runTestEvent(db: DB, siteId: string, origin: string) {
     const response = await fetch(`${origin}/api/public/collect`, {
       method: "POST",
       headers: {
-        "content-type": "application/json",
+        "content-type": "text/plain;charset=UTF-8",
         origin: /^https?:\/\//.test(host) ? host : `https://${host}`,
       },
       body: JSON.stringify({
@@ -391,7 +467,7 @@ export async function runTestEvent(db: DB, siteId: string, origin: string) {
         name: "tracker_test",
         path: "/__diagnostic",
         diag: true,
-        v: "3",
+        v: "4",
       }),
       signal: AbortSignal.timeout(8000),
     });
@@ -402,8 +478,7 @@ export async function runTestEvent(db: DB, siteId: string, origin: string) {
       : `Collector rejected the test event: ${payload.error ?? response.statusText}`;
   } catch (error) {
     message = `Could not reach the collector: ${(error as Error).message}`;
-    await logIngest(supabaseAdmin, {
-      siteId,
+    await logIngest(db, siteId, {
       accepted: false,
       status: 0,
       isDiagnostic: true,

@@ -5,7 +5,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Database } from "@/integrations/supabase/types";
+import type { Database } from "@/lib/supabase/types";
 
 type DB = SupabaseClient<Database>;
 
@@ -63,7 +63,7 @@ function toSeries(v: unknown): PortfolioPoint[] {
 
 export async function loadPortfolio(db: DB, siteIds: string[]): Promise<PortfolioSite[]> {
   if (siteIds.length === 0) return [];
-  const { data, error } = await db.rpc("portfolio_overview", { _site_ids: siteIds });
+  const { data, error } = await db.rpc("klout_portfolio_overview", { _site_ids: siteIds });
   if (error) throw new Error(error.message);
   const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
   return rows.map((r) => ({
@@ -89,7 +89,7 @@ export async function loadPortfolioRange(
   to: string,
 ): Promise<PortfolioDaily[]> {
   if (siteIds.length === 0) return [];
-  const { data, error } = await db.rpc("portfolio_daily", {
+  const { data, error } = await db.rpc("klout_portfolio_daily", {
     _site_ids: siteIds,
     _from: from,
     _to: to,

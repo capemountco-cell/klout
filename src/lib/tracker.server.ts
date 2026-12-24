@@ -8,7 +8,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Database } from "@/integrations/supabase/types";
+import type { Database } from "@/lib/supabase/types";
 
 type DB = SupabaseClient<Database>;
 
@@ -52,7 +52,8 @@ export const ERROR_FIXES: Record<ErrorCategory, string> = {
     "The same event id was sent more than once. It was ignored on purpose, so no data was lost.",
   rate_limited:
     "Too many events arrived in one minute from this key. Batch or throttle custom event calls.",
-  missing_field: "A required field (key, visitor, session or event id) was absent from the request.",
+  missing_field:
+    "A required field (key, visitor, session or event id) was absent from the request.",
   unsupported_event_type:
     "The event type is not one this pipeline accepts. Use pageview, custom, identify, engagement, error or vital.",
   server_error: "Ingestion failed on our side. Retry, and if it persists send a test event.",
@@ -81,9 +82,8 @@ export function hostnameOf(value: string | null | undefined): string | null {
 }
 
 export type IngestLogEntry = {
-  siteId: string;
-  accepted: boolean;
-  status: number;
+  accepted?: boolean;
+  status?: number;
   isDiagnostic?: boolean;
   eventType?: string | null;
   path?: string | null;
@@ -91,23 +91,40 @@ export type IngestLogEntry = {
   detail?: string | null;
   hostname?: string | null;
   trackerVersion?: string | null;
+  botName?: string | null;
+  country?: string | null;
+  referrerHost?: string | null;
+  browser?: string | null;
+  os?: string | null;
 };
 
-/** Best-effort: diagnostics must never break or slow real ingestion. */
-export async function logIngest(admin: DB, entry: IngestLogEntry): Promise<void> {
+/**
+ * A sanitized ingest-log row, shaped for the database functions that write it
+ * (klout_collect, klout_log_for_key, klout_log_for_site).
+ */
+export function logRow(entry: IngestLogEntry) {
+  return {
+    accepted: entry.accepted ?? false,
+    is_diagnostic: entry.isDiagnostic ?? false,
+    status: entry.status ?? 0,
+    event_type: entry.eventType ?? null,
+    path: entry.path ? entry.path.slice(0, 256) : null,
+    error_category: entry.errorCategory ?? null,
+    detail: sanitizeDetail(entry.detail ?? null),
+    hostname: entry.hostname ? entry.hostname.slice(0, 200) : null,
+    tracker_version: entry.trackerVersion ? entry.trackerVersion.slice(0, 20) : null,
+    bot_name: entry.botName ?? null,
+    country: entry.country ?? null,
+    referrer_host: entry.referrerHost ? entry.referrerHost.slice(0, 200) : null,
+    browser: entry.browser ?? null,
+    os: entry.os ?? null,
+  };
+}
+
+/** Log against a site the signed-in caller can see. Best-effort only. */
+export async function logIngest(db: DB, siteId: string, entry: IngestLogEntry): Promise<void> {
   try {
-    await admin.from("ingest_log").insert({
-      site_id: entry.siteId,
-      accepted: entry.accepted,
-      is_diagnostic: entry.isDiagnostic ?? false,
-      status: entry.status,
-      event_type: entry.eventType ?? null,
-      path: entry.path ? entry.path.slice(0, 256) : null,
-      error_category: entry.errorCategory ?? null,
-      detail: sanitizeDetail(entry.detail ?? null),
-      hostname: entry.hostname ? entry.hostname.slice(0, 200) : null,
-      tracker_version: entry.trackerVersion ? entry.trackerVersion.slice(0, 20) : null,
-    });
+    await db.rpc("klout_log_for_site", { _site_id: siteId, _l: logRow(entry) });
   } catch {
     /* diagnostics are advisory only */
   }

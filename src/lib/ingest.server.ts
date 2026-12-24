@@ -3,7 +3,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Database } from "@/integrations/supabase/types";
+import type { Database } from "@/lib/supabase/types";
 
 export const SESSION_WINDOW_MS = 30 * 60 * 1000;
 
@@ -95,6 +95,51 @@ export function isBotUserAgent(ua: string | null | undefined): boolean {
   return BOT_UA.test(ua);
 }
 
+/** Friendly names for the automated clients people most often need to recognise. */
+const BOT_NAMES: [RegExp, string][] = [
+  [/googlebot|google-inspectiontool|storebot-google/i, "Googlebot"],
+  [/adsbot-google|mediapartners-google/i, "Google Ads bot"],
+  [/bingbot|bingpreview/i, "Bingbot"],
+  [/applebot/i, "Applebot"],
+  [/yandex/i, "Yandex"],
+  [/baiduspider/i, "Baidu"],
+  [/duckduckbot/i, "DuckDuckGo"],
+  [/petalbot/i, "PetalBot"],
+  [/gptbot|chatgpt-user|oai-searchbot/i, "OpenAI"],
+  [/claudebot|claude-user|anthropic/i, "Anthropic"],
+  [/perplexity/i, "Perplexity"],
+  [/bytespider/i, "ByteDance"],
+  [/ahrefs/i, "Ahrefs"],
+  [/semrush/i, "Semrush"],
+  [/mj12bot/i, "Majestic"],
+  [/dotbot/i, "Moz"],
+  [/twitterbot/i, "X link preview"],
+  [/facebookexternalhit|meta-externalagent/i, "Meta link preview"],
+  [/whatsapp/i, "WhatsApp preview"],
+  [/telegrambot/i, "Telegram preview"],
+  [/discordbot/i, "Discord preview"],
+  [/slackbot/i, "Slack preview"],
+  [/linkedinbot/i, "LinkedIn preview"],
+  [/lighthouse|pagespeed/i, "Lighthouse"],
+  [/uptimerobot|pingdom|statuscake|site24x7|checkly|datadog|newrelicpinger/i, "Uptime monitor"],
+  [/headlesschrome/i, "Headless Chrome"],
+  [/puppeteer|playwright|selenium|cypress|phantomjs/i, "Browser automation"],
+  [/python|aiohttp|curl\/|wget|axios\/|node-fetch|undici|okhttp|java\/|go-http-client|libwww/i, "Script / HTTP client"],
+];
+
+/**
+ * Name the automated client behind a request, or null for a person.
+ * `webdriver` is the browser's own automation flag (navigator.webdriver), which
+ * catches headless traffic that disguises its user agent as a normal browser.
+ */
+export function botName(ua: string | null | undefined, webdriver = false): string | null {
+  if (ua && BOT_UA.test(ua)) {
+    for (const [re, name] of BOT_NAMES) if (re.test(ua)) return name;
+    return "Other crawler";
+  }
+  return webdriver ? "Automated browser" : null;
+}
+
 export function normalizeSource(
   utm: {
     source?: string | null | undefined;
@@ -141,14 +186,14 @@ export async function bumpUsage(admin: Admin, workspaceId: string, events: numbe
   const period = `${month.getUTCFullYear()}-${String(month.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
   const { data } = await admin
-    .from("usage_counters")
+    .from("klout_usage_counters")
     .select("id, event_count, purchase_count")
     .eq("workspace_id", workspaceId)
     .eq("period_month", period)
     .maybeSingle();
   if (data) {
     await admin
-      .from("usage_counters")
+      .from("klout_usage_counters")
       .update({
         event_count: Number(data.event_count) + events,
         purchase_count: Number(data.purchase_count) + purchases,
@@ -157,7 +202,7 @@ export async function bumpUsage(admin: Admin, workspaceId: string, events: numbe
       .eq("id", data.id);
   } else {
     await admin
-      .from("usage_counters")
+      .from("klout_usage_counters")
       .insert({ workspace_id: workspaceId, period_month: period, event_count: events, purchase_count: purchases });
   }
 }

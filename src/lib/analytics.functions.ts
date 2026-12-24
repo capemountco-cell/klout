@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
-import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { requireSupabaseAuth } from "@/lib/supabase/auth-middleware";
 
 const scopeSchema = z.object({
   siteIds: z.array(z.string().uuid()).min(1).max(50),
@@ -69,7 +69,7 @@ export const getFunnels = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const a = await import("./analytics.server");
     const { data: funnels } = await context.supabase
-      .from("funnels")
+      .from("klout_funnels")
       .select("id")
       .in("site_id", data.siteIds)
       .limit(10);

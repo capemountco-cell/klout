@@ -42,7 +42,7 @@ function Landing() {
         </p>
 
         <p className="mt-2 text-xs text-muted-foreground">
-          No account, no email — it just works in this browser.
+          No email — just a handle and a PIN.
         </p>
 
         <div className="mt-4 flex gap-3">
@@ -53,9 +53,10 @@ function Landing() {
 
         <Link
           to="/auth"
+          search={{ next: undefined }}
           className="mt-3 text-center text-sm text-muted-foreground underline-offset-4 hover:underline"
         >
-          Already have a handle and PIN? Restore your workspace
+          Already have a handle and PIN? Sign in
         </Link>
 
         <div className="mt-5 space-y-2">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { hostAllowed, isBotUserAgent, normalizeHost, normalizeSource } from "./ingest.server";
+import { botName, hostAllowed, isBotUserAgent, normalizeHost, normalizeSource } from "./ingest.server";
 
 describe("normalizeHost", () => {
   it("reduces urls, origins and bare hostnames to the same host", () => {
@@ -138,5 +138,21 @@ describe("isBotUserAgent", () => {
   it("does not guess when no user agent was sent", () => {
     expect(isBotUserAgent(null)).toBe(false);
     expect(isBotUserAgent("")).toBe(false);
+  });
+});
+
+describe("botName", () => {
+  it("names well-known crawlers", () => {
+    expect(
+      botName("Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"),
+    ).toBe("Googlebot");
+    expect(botName("Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)")).toBe("Ahrefs");
+    expect(botName("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/120.0 Safari/537.36")).toBe("Headless Chrome");
+  });
+
+  it("treats a webdriver flag as automation even behind a normal user agent", () => {
+    const chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
+    expect(botName(chrome)).toBeNull();
+    expect(botName(chrome, true)).toBe("Automated browser");
   });
 });

@@ -1,5 +1,5 @@
 /**
- * Lightweight first-party analytics tracker (v3).
+ * Lightweight first-party analytics tracker (v4).
  *
  * <script defer src="https://your-app/rv.js" data-key="pk_xxx"></script>
  *
@@ -11,13 +11,21 @@
  */
 (function () {
   "use strict";
-  var script = document.currentScript;
+  // currentScript is null when a framework injects the tag after load (React
+  // helmets, tag managers), which silently disabled tracking. Fall back to
+  // finding our own tag by its data-key.
+  var script =
+    document.currentScript ||
+    document.querySelector('script[data-key][src*="rv.js"]') ||
+    document.querySelector("script[data-key]");
   if (!script) return;
+  if (window.__klout_loaded) return; // the snippet was pasted twice
+  window.__klout_loaded = true;
 
   var KEY = script.getAttribute("data-key");
   if (!KEY) return;
 
-  var VERSION = "3";
+  var VERSION = "4";
 
   // Hash routers (`/#/pricing`) keep one pathname for every screen, so their
   // routes are invisible unless the hash is part of the page identity. Opt in
@@ -141,29 +149,76 @@
     return String(location.pathname || "").indexOf("/share/") === 0;
   }
 
+  // text/plain is a CORS-safelisted type: the browser sends the event in one
+  // request with no OPTIONS preflight. application/json forced a preflight on
+  // every cross-origin event, doubling requests, and some browsers refuse
+  // sendBeacon with a non-safelisted Blob type outright.
+  var TYPE = "text/plain;charset=UTF-8";
+  var PENDING = "rv.pending." + KEY;
+
+  function viaFetch(body, onFail) {
+    try {
+      fetch(ENDPOINT, {
+        method: "POST",
+        headers: { "content-type": TYPE },
+        body: body,
+        keepalive: true,
+        mode: "cors",
+        credentials: "omit",
+      })
+        .then(function (r) {
+          if (r.status >= 500 && onFail) onFail();
+        })
+        .catch(function () {
+          if (onFail) onFail();
+        });
+    } catch (e) {
+      if (onFail) onFail();
+    }
+  }
+
+  // Events that could not be delivered (offline, a flaky network, a brief
+  // outage on our side) are kept and replayed on the next page load. Event ids
+  // make the replay idempotent, so nothing is ever counted twice.
+  function keep(body) {
+    try {
+      var list = JSON.parse(read(PENDING) || "[]");
+      list.push(body);
+      store(PENDING, JSON.stringify(list.slice(-30)));
+    } catch (e) {
+      /* storage unavailable: drop */
+    }
+  }
+
+  function replay() {
+    var list;
+    try {
+      list = JSON.parse(read(PENDING) || "[]");
+    } catch (e) {
+      list = [];
+    }
+    if (!list.length) return;
+    store(PENDING, "[]");
+    list.forEach(function (body) {
+      viaFetch(body, function () {
+        keep(body);
+      });
+    });
+  }
+
   function post(body) {
     // sendBeacon reports failure by returning false — a full queue, a payload
-    // over the browser limit, a blocked request. Ignoring that return value
-    // dropped those events outright instead of retrying over fetch.
+    // over the browser limit, a blocked request. Fall back to fetch then.
     try {
-      if (navigator.sendBeacon) {
-        var blob = new Blob([body], { type: "application/json" });
-        if (navigator.sendBeacon(ENDPOINT, blob)) return;
+      if (navigator.sendBeacon && navigator.sendBeacon(ENDPOINT, new Blob([body], { type: TYPE }))) {
+        return;
       }
     } catch (e) {
       /* fall through to fetch */
     }
-    try {
-      fetch(ENDPOINT, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: body,
-        keepalive: true,
-        mode: "cors",
-      }).catch(function () {});
-    } catch (e) {
-      /* nothing else to try */
-    }
+    viaFetch(body, function () {
+      keep(body);
+    });
   }
 
   function send(payload, path) {
@@ -183,6 +238,7 @@
     payload.screen = window.innerWidth;
     payload.title = (document.title || "").slice(0, 200);
     payload.returning = returning;
+    if (navigator.webdriver === true) payload.wd = true;
     payload.eid = uid();
     post(JSON.stringify(payload));
   }
@@ -343,4 +399,5 @@
   }, HEARTBEAT_MS);
 
   pageview();
+  replay();
 })();

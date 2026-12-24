@@ -7,7 +7,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Database } from "@/integrations/supabase/types";
+import type { Database } from "@/lib/supabase/types";
 
 type DB = SupabaseClient<Database>;
 
@@ -156,7 +156,7 @@ export async function fetchTotals(
   to: string,
   excludeBounces: boolean,
 ): Promise<Totals> {
-  const { data } = await db.rpc("stats_totals", {
+  const { data } = await db.rpc("klout_stats_totals", {
     _site_ids: siteIds,
     _from: from,
     _to: to,
@@ -172,7 +172,7 @@ export async function fetchSeries(
   to: string,
   granularity: Granularity,
 ): Promise<SeriesPoint[]> {
-  const { data } = await db.rpc("stats_timeseries", {
+  const { data } = await db.rpc("klout_stats_timeseries", {
     _site_ids: siteIds,
     _from: from,
     _to: to,
@@ -198,7 +198,7 @@ export async function fetchBreakdown(
   dimension: Dimension,
   limit = 12,
 ): Promise<BreakdownRow[]> {
-  const { data } = await db.rpc("stats_breakdown", {
+  const { data } = await db.rpc("klout_stats_breakdown", {
     _site_ids: siteIds,
     _from: from,
     _to: to,
@@ -263,7 +263,7 @@ export type LiveSnapshot = {
 };
 
 export async function loadLive(db: DB, siteIds: string[]): Promise<LiveSnapshot> {
-  const { data } = await db.rpc("stats_live", { _site_ids: siteIds });
+  const { data } = await db.rpc("klout_stats_live", { _site_ids: siteIds });
   const v = (data ?? {}) as Record<string, unknown>;
   const list = (key: string) =>
     (Array.isArray(v[key]) ? (v[key] as Record<string, unknown>[]) : []).map((r) => ({

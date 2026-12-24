@@ -4,7 +4,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { Database } from "@/integrations/supabase/types";
+import type { Database } from "@/lib/supabase/types";
 import {
   averageLtv,
   averageOrderValue,
@@ -99,7 +99,7 @@ export function attributedCampaign(p: PurchaseRow, model: AttributionModel): str
 export async function fetchPurchases(db: DB, scope: Scope): Promise<PurchaseRow[]> {
   return fetchAllRows<PurchaseRow>(() =>
     db
-      .from("purchases")
+      .from("klout_purchases")
       .select(
         "amount_minor, currency, occurred_at, site_id, customer_id, visitor_id, landing_path, first_source, first_medium, first_campaign, last_source, last_medium, last_campaign",
       )
@@ -116,7 +116,7 @@ export async function fetchPurchases(db: DB, scope: Scope): Promise<PurchaseRow[
 export async function fetchSessions(db: DB, scope: Scope): Promise<SessionRow[]> {
   return fetchAllRows<SessionRow>(() =>
     db
-      .from("sessions")
+      .from("klout_sessions")
       .select(
         "id, site_id, visitor_id, started_at, landing_path, source, medium, campaign, referrer, country, device, view_count, duration_seconds",
       )
@@ -358,8 +358,8 @@ export function deltas(current: Summary, previous: Summary): Deltas {
 
 export async function runFunnel(db: DB, funnelId: string, scope: Scope) {
   const { data: funnel } = await db
-    .from("funnels")
-    .select("id, name, site_id, funnel_steps(id, position, kind, operator, value, label)")
+    .from("klout_funnels")
+    .select("id, name, site_id, funnel_steps:klout_funnel_steps(id, position, kind, operator, value, label)")
     .eq("id", funnelId)
     .maybeSingle();
   if (!funnel) return null;
@@ -383,7 +383,7 @@ export async function runFunnel(db: DB, funnelId: string, scope: Scope) {
 
 
   const { data: events } = await db
-    .from("events")
+    .from("klout_events")
     .select("visitor_id, path, name, occurred_at")
     .eq("site_id", funnel.site_id)
     .gte("occurred_at", scope.from)
@@ -435,7 +435,7 @@ export async function runFunnel(db: DB, funnelId: string, scope: Scope) {
   const medianCompletionSeconds = median(completionTimes);
 
   const { data: visitorRows } = await db
-    .from("visitors")
+    .from("klout_visitors")
     .select("id, device, last_source, first_source")
     .in("id", entrants.slice(0, 1000));
 
@@ -512,7 +512,7 @@ export type Journey = {
 
 export async function listJourneys(db: DB, scope: Scope, onlyBuyers: boolean) {
   const { data: visitors } = await db
-    .from("visitors")
+    .from("klout_visitors")
     .select(
       "id, anon_id, first_source, last_source, first_seen_at, last_seen_at, device, country, site_id",
     )
@@ -526,10 +526,10 @@ export async function listJourneys(db: DB, scope: Scope, onlyBuyers: boolean) {
   const ids = visitors.map((v) => v.id);
   const [{ data: purchases }, { data: customers }] = await Promise.all([
     db
-      .from("purchases")
+      .from("klout_purchases")
       .select("visitor_id, amount_minor, currency, occurred_at, external_order_id")
       .in("visitor_id", ids),
-    db.from("customers").select("visitor_id, external_id").in("visitor_id", ids),
+    db.from("klout_customers").select("visitor_id, external_id").in("visitor_id", ids),
   ]);
 
   const buyerIds = new Set((purchases ?? []).map((p) => p.visitor_id).filter(Boolean) as string[]);
@@ -537,7 +537,7 @@ export async function listJourneys(db: DB, scope: Scope, onlyBuyers: boolean) {
   if (!selected.length) return [] as Journey[];
 
   const { data: events } = await db
-    .from("events")
+    .from("klout_events")
     .select("visitor_id, type, name, path, occurred_at")
     .in(
       "visitor_id",
@@ -702,14 +702,14 @@ export async function realtimeSnapshot(db: DB, siteIds: string[]) {
   const since = new Date(Date.now() - 30 * 60_000).toISOString();
   const [{ data: events }, { data: purchases }] = await Promise.all([
     db
-      .from("events")
+      .from("klout_events")
       .select("visitor_id, path, name, type, occurred_at, site_id")
       .in("site_id", siteIds)
       .gte("occurred_at", since)
       .order("occurred_at", { ascending: false })
       .limit(300),
     db
-      .from("purchases")
+      .from("klout_purchases")
       .select("amount_minor, currency, occurred_at, external_order_id, site_id")
       .in("site_id", siteIds)
       .gte("occurred_at", since)
@@ -774,13 +774,13 @@ export type GoalResult = {
 /** Count goal completions (and converting visitors) inside the scope window. */
 export async function runGoals(db: DB, scope: Scope): Promise<GoalResult[]> {
   const { data: goals } = await db
-    .from("goals")
-    .select("id, name, site_id, goal_rules(match_type, operator, value)")
+    .from("klout_goals")
+    .select("id, name, site_id, goal_rules:klout_goal_rules(match_type, operator, value)")
     .in("site_id", scope.siteIds);
   if (!goals || goals.length === 0) return [];
 
   const { data: events } = await db
-    .from("events")
+    .from("klout_events")
     .select("visitor_id, site_id, type, path, name, occurred_at")
     .in("site_id", scope.siteIds)
     .gte("occurred_at", scope.from)
