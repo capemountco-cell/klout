@@ -15,7 +15,7 @@ struct RootView: View {
                     Image("Logo").resizable().scaledToFit().frame(width: 190).accessibilityLabel("Klout")
                     ProgressView().controlSize(.large).tint(.white)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity).background(Backdrop(hero: true))
+                .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.background.ignoresSafeArea())
             case .failed(let message):
                 FailedView(message: message)
             case .ready where model.sites.isEmpty:
@@ -48,24 +48,18 @@ private struct WelcomeView: View {
     let add: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Image("Logo").resizable().scaledToFit().frame(height: 36).accessibilityLabel("Klout")
-            Spacer(minLength: 40)
-            Eyebrow("No account needed")
-            (Text("See who visits.\nSee where you rank.\n").foregroundStyle(Theme.ink)
-                + Text("Know what sells.").foregroundStyle(Color.white.opacity(0.55)))
-                .font(.system(size: 38, weight: .semibold)).tracking(-0.8)
-                .minimumScaleFactor(0.7)
-                .padding(.top, 14)
-                .accessibilityAddTraits(.isHeader)
-            Text("Add your website and paste in one line of code. Your numbers show up here.")
-                .font(.body).foregroundStyle(Color.white.opacity(0.75))
-                .padding(.top, 16).padding(.bottom, 32)
+        VStack(spacing: 0) {
+            Spacer()
+            Image("Logo").resizable().scaledToFit().frame(height: 52).accessibilityLabel("Klout").padding(.bottom, 28)
+            Headline("See who visits and who buys")
+            Text("Paste one line of code into your site.\nNo account needed.")
+                .font(.body).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).padding(.top, 8)
+            Spacer()
             Button("Add your website", action: add).buttonStyle(PillButton())
         }
-        .padding(.horizontal, 24).padding(.top, 16).padding(.bottom, 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(Backdrop(hero: true))
+        .padding(.horizontal, 24).padding(.vertical, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background.ignoresSafeArea())
     }
 }
 
@@ -77,8 +71,7 @@ private struct FailedView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Spacer()
-            Eyebrow("Couldn't open")
-            Headline(first: "Klout can't load\nyour data. ", second: "Yet.")
+            Headline("Klout can't load your data")
             Text(message).font(.body).foregroundStyle(Theme.secondary).padding(.bottom, 18)
             Button(busy ? "Trying…" : "Try again") {
                 busy = true
@@ -88,7 +81,7 @@ private struct FailedView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(Backdrop(hero: true))
+        .background(Theme.background.ignoresSafeArea())
     }
 }
 

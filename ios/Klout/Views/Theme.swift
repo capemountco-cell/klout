@@ -31,50 +31,6 @@ extension Color {
     }
 }
 
-// MARK: Backdrop
-
-/// Klout's mark, taken from the logo.
-struct KMark: Shape {
-    func path(in r: CGRect) -> Path {
-        let arm: [(CGFloat, CGFloat)] = [(186, 328), (304, 328), (397, 465), (438, 465), (438, 549), (397, 549), (296, 692), (176, 692), (314, 507)]
-        let k: [(CGFloat, CGFloat)] = [(467, 328), (563, 328), (563, 465), (632, 465), (725, 328), (843, 328), (716, 507), (854, 692), (734, 692), (632, 549), (563, 549), (563, 692), (467, 692)]
-        var p = Path()
-        for shape in [arm, k] {
-            p.addLines(shape.map { CGPoint(x: r.minX + ($0.0 - 176) / 678 * r.width, y: r.minY + ($0.1 - 328) / 364 * r.height) })
-            p.closeSubpath()
-        }
-        return p
-    }
-}
-
-/// Black with a slow falloff of light at the top. `hero` adds the giant mark.
-struct Backdrop: View {
-    var hero = false
-
-    var body: some View {
-        GeometryReader { g in
-            ZStack {
-                Color.black
-                glow(Theme.accent, hero ? 0.55 : 0.22, at: UnitPoint(x: 0.95, y: hero ? 0.12 : -0.05), g.size.width * (hero ? 1.25 : 1.0))
-                glow(Color(rgb: 0xB0306A), hero ? 0.35 : 0.12, at: UnitPoint(x: 0, y: hero ? 0.35 : 0.05), g.size.width * 0.95)
-                if hero {
-                    KMark()
-                        .fill(LinearGradient(colors: [.white.opacity(0.3), .white.opacity(0.03)], startPoint: .top, endPoint: .bottom))
-                        .frame(width: g.size.width * 1.5, height: g.size.width * 0.8)
-                        .position(x: g.size.width * 0.66, y: g.size.height * 0.3)
-                    LinearGradient(colors: [.clear, .black.opacity(0.75), .black], startPoint: UnitPoint(x: 0.5, y: 0.2), endPoint: UnitPoint(x: 0.5, y: 0.8))
-                }
-            }
-        }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
-    }
-
-    private func glow(_ color: Color, _ strength: Double, at center: UnitPoint, _ radius: CGFloat) -> some View {
-        RadialGradient(colors: [color.opacity(strength), color.opacity(strength * 0.35), .clear], center: center, startRadius: 0, endRadius: radius)
-    }
-}
-
 // MARK: Text
 
 /// Small spaced capitals above a headline or a field.
@@ -87,16 +43,19 @@ struct Eyebrow: View {
     }
 }
 
-/// A two-tone headline: the second part sits back in grey.
+/// A page's title: always one line.
 struct Headline: View {
-    let first: String
-    var second = ""
+    let text: String
+    init(_ text: String) { self.text = text }
     var body: some View {
-        (Text(first).foregroundStyle(Theme.ink) + Text(second).foregroundStyle(Color.white.opacity(0.55)))
-            .font(.largeTitle.weight(.semibold)).tracking(-0.6)
-            .fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.title2.weight(.semibold)).tracking(-0.3).foregroundStyle(Theme.ink).oneLine()
             .accessibilityAddTraits(.isHeader)
     }
+}
+
+extension View {
+    /// Shrinks a little before it would wrap or be cut off.
+    func oneLine() -> some View { lineLimit(1).minimumScaleFactor(0.6) }
 }
 
 struct SectionTitle: View {

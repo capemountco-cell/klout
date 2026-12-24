@@ -10,7 +10,7 @@ struct SettingsView: View {
             Screen(refresh: {}) {
                 EmptyView()
             } content: {
-                ScreenTitle(eyebrow: "Settings", first: "Stay in the loop. ", second: "Or don't.")
+                Headline("Settings")
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle(isOn: $notify) {
                         Text("Ranking changes").font(.title3.weight(.semibold)).foregroundStyle(Theme.ink)

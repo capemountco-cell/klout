@@ -71,7 +71,7 @@ struct TrendCard: View {
                 Text(m.label).font(.subheadline).foregroundStyle(Theme.secondary)
             }
             Text(m.format(Summary(point: overview.points[index]).value(m), currency: overview.currency))
-                .font(.largeTitle.weight(.semibold)).tracking(-0.6).monospacedDigit().foregroundStyle(Theme.ink)
+                .font(.title2.weight(.semibold)).tracking(-0.3).monospacedDigit().foregroundStyle(Theme.ink)
                 .contentTransition(.numericText())
         }
         .fixedSize()
@@ -413,7 +413,7 @@ struct FollowSheet: View {
     }
 
     var body: some View {
-        FormSheet(eyebrow: "Posts on X", title: "What should Klout look for?", detail: "Your brand, your domain or your @handle. Klout searches every hour.",
+        FormSheet(title: "Follow a phrase on X", detail: "Your brand, your domain or your @handle. Klout searches every hour.",
                   action: "Follow", enabled: (2...80).contains(trimmed.count) && site != nil, busy: busy, submit: save) {
             GlassField(label: "Phrase", prompt: "xtube", text: $term, id: "phrase")
                 .textInputAutocapitalization(.never).autocorrectionDisabled()

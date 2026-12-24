@@ -47,8 +47,8 @@ struct LiveView: View {
     }
 
     @ViewBuilder private func content(_ l: LiveSnapshot) -> some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
                 ZStack {
                     // One ping each time fresh numbers arrive.
                     Circle().stroke(Theme.accent, lineWidth: 2)
@@ -58,17 +58,14 @@ struct LiveView: View {
                     Circle().fill(l.activeVisitors > 0 ? Theme.accent : Color.white.opacity(0.35))
                 }
                 .frame(width: 12, height: 12)
-                Eyebrow("Right now")
+                HStack(spacing: 6) {
+                    Text(Format.count(l.activeVisitors)).monospacedDigit().contentTransition(.numericText()).accessibilityIdentifier("liveVisitors")
+                    Text(l.activeVisitors == 1 ? "visitor right now" : "visitors right now")
+                }
+                .font(.title2.weight(.semibold)).tracking(-0.3).foregroundStyle(Theme.ink).oneLine()
             }
-            Text(Format.count(l.activeVisitors))
-                .font(.system(size: 120, weight: .semibold)).tracking(-4).monospacedDigit().foregroundStyle(Theme.ink)
-                .lineLimit(1).minimumScaleFactor(0.4)
-                .contentTransition(.numericText())
-                .accessibilityIdentifier("liveVisitors")
-            Text(l.activeVisitors == 1 ? "visitor in the last 5 minutes" : "visitors in the last 5 minutes")
-                .font(.title3).foregroundStyle(Theme.secondary)
+            Text("Seen in the last 5 minutes").font(.callout).foregroundStyle(Theme.secondary)
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 20)
 
         VStack(alignment: .leading, spacing: 14) {
             SectionTitle("Last 30 minutes")
@@ -154,7 +151,7 @@ private struct ErrorSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        FormSheet(eyebrow: "Error on your site", title: "Something broke for a visitor", detail: item.at.formatted(date: .abbreviated, time: .shortened),
+        FormSheet(title: "Error on your site", detail: item.at.formatted(date: .abbreviated, time: .shortened),
                   action: "Open the page", enabled: item.path != nil, busy: false, submit: open) {
             VStack(alignment: .leading, spacing: 12) {
                 CodeBlock(text: item.detail ?? item.label)

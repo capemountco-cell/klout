@@ -21,32 +21,20 @@ struct Screen<Actions: View, Content: View>: View {
             }
             .frame(minHeight: Theme.tap)
             .padding(.horizontal, Theme.gutter).padding(.vertical, 8)
-            // Blurs what scrolls under it, and fades out below.
+            // Solid, with a short fade below, so nothing shows behind the logo.
             .background {
-                Rectangle().fill(.ultraThinMaterial).overlay(Color.black.opacity(0.6))
-                    .mask(LinearGradient(stops: [.init(color: .black, location: 0.72), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
-                    .padding(.bottom, -14)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                }
+                .padding(.bottom, -14)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { FloatingBar() }
-        .background(Backdrop())
+        .background(Theme.background.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar, .tabBar)
-    }
-}
-
-/// Eyebrow and headline at the top of a screen.
-struct ScreenTitle: View {
-    let eyebrow: String
-    let first: String
-    var second = ""
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Eyebrow(eyebrow)
-            Headline(first: first, second: second)
-        }
-        .padding(.vertical, 8)
     }
 }
 
@@ -88,8 +76,7 @@ private struct FloatingBar: View {
             }
         }
         .padding(6)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .background(Color(rgb: 0x1C1C1E), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
         .shadow(color: .black.opacity(0.6), radius: 24, y: 12)
         .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
@@ -101,7 +88,7 @@ extension View {
     /// A page opened from a main screen: native back button, no floating bar.
     func detailPage(_ title: String) -> some View {
         scrollIndicators(.hidden)
-            .background(Backdrop())
+            .background(Theme.background.ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)
@@ -113,7 +100,6 @@ extension View {
 
 /// A form in a sheet, with its one action always in reach above the keyboard.
 struct FormSheet<Content: View>: View {
-    let eyebrow: String
     let title: String
     var detail: String?
     let action: String
@@ -126,10 +112,9 @@ struct FormSheet<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                HStack(alignment: .top) {
+                HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Eyebrow(eyebrow)
-                        Headline(first: title)
+                        Headline(title)
                         if let detail { Text(detail).font(.callout).foregroundStyle(Theme.secondary) }
                     }
                     Spacer(minLength: 12)

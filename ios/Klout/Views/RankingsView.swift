@@ -13,12 +13,12 @@ struct RankingsView: View {
                 CircleButton(icon: "plus", label: "Add keyword") { adding = true }
             } content: {
                 if model.keywords.isEmpty, model.rankingsLoaded {
-                    ScreenTitle(eyebrow: "Google rankings", first: "Know where\nyou rank. ", second: "Every day.")
+                    Headline("Know where you rank")
                     Text("Pick a keyword and Klout checks your position every day, or every 3 hours for a new launch, then tells you when it moves.")
                         .font(.body).foregroundStyle(Theme.secondary).padding(.bottom, 16)
                     Button("Add a keyword") { adding = true }.buttonStyle(PillButton())
                 } else {
-                    ScreenTitle(eyebrow: "Google rankings", first: "Your positions")
+                    Headline("Rankings")
                     list
                 }
             }
@@ -221,18 +221,16 @@ struct KeywordView: View {
     }
 
     @ViewBuilder private func content(_ k: Keyword) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Eyebrow("Google position")
-            Text(k.positionText).font(.system(size: 88, weight: .semibold)).tracking(-3).monospacedDigit().foregroundStyle(Theme.ink)
-                .lineLimit(1).minimumScaleFactor(0.5)
-            HStack(spacing: 14) {
+        HStack(spacing: 12) {
+            Text(k.positionText).font(.largeTitle.weight(.semibold)).tracking(-0.8).monospacedDigit().foregroundStyle(Theme.ink).fixedSize()
+                .accessibilityLabel("Google position \(k.positionText)")
+            HStack(spacing: 12) {
                 MovementBadge(keyword: k)
                 if let before = k.previousPosition, k.lastPosition != nil, before != k.lastPosition { Text("Was #\(before)").monospacedDigit() }
                 if let best = k.bestPosition { Text("Best #\(best)").monospacedDigit() }
             }
-            .font(.body).foregroundStyle(Theme.secondary)
+            .font(.callout).foregroundStyle(Theme.secondary).oneLine()
         }
-        .padding(.vertical, 8)
 
         if model.searchKeyMissing { Notice(icon: "key", text: "Rank checks start once the Serper key is added on the server.") }
         if k.lastPosition == nil, k.lastCheckedAt != nil {
@@ -450,7 +448,7 @@ struct AddKeywordSheet: View {
     private var trimmed: String { keyword.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        FormSheet(eyebrow: "New keyword", title: "What do people search for?", action: "Start tracking",
+        FormSheet(title: "Track a keyword", action: "Start tracking",
                   enabled: !trimmed.isEmpty && trimmed.count <= 120 && domain != nil, busy: busy, submit: save) {
             GlassField(label: "Keyword", prompt: "xtube", text: $keyword, id: "keyword")
                 .textInputAutocapitalization(.never).submitLabel(.done)

@@ -10,7 +10,7 @@ struct SitesView: View {
             Screen(refresh: { await model.loadSites() }) {
                 CircleButton(icon: "plus", label: "Add website") { adding = true }
             } content: {
-                ScreenTitle(eyebrow: "Sites", first: "Your websites")
+                Headline("Websites")
                 ForEach(model.sites) { s in
                     NavigationLink(value: s.id) {
                         HStack(spacing: 14) {
@@ -103,7 +103,7 @@ struct SiteView: View {
         VStack(alignment: .leading, spacing: 16) {
             SiteStatus(site: s)
             if let key = s.trackingKey {
-                Headline(first: s.lastEventAt == nil ? "Paste this into your site" : "Tracking snippet")
+                Headline(s.lastEventAt == nil ? "Paste this into your site" : "Tracking snippet")
                 Text("It goes inside the <head> of every page. Then open your site and check for a visit.")
                     .font(.body).foregroundStyle(Theme.secondary)
                 CodeBlock(text: Snippet.html(key: key), primary: s.lastEventAt == nil)
@@ -231,7 +231,7 @@ struct AddSiteSheet: View {
     private var host: String? { Host.normalize(domain) }
 
     var body: some View {
-        FormSheet(eyebrow: editing == nil ? "New website" : "Website", title: editing == nil ? "What's your domain?" : "Edit website",
+        FormSheet(title: editing == nil ? "Add a website" : "Edit website",
                   detail: "Visits count from this domain and its subdomains.",
                   action: editing == nil ? "Add website" : "Save changes", enabled: host != nil, busy: busy, submit: save) {
             GlassField(label: "Domain", prompt: "xtube.fit", text: $domain, id: "domain")
@@ -284,7 +284,7 @@ private struct AddGoalSheet: View {
     }
 
     var body: some View {
-        FormSheet(eyebrow: "New goal", title: "What should count?", action: "Add goal", enabled: !target.isEmpty && !title.isEmpty, busy: busy, submit: save) {
+        FormSheet(title: "Add a goal", action: "Add goal", enabled: !target.isEmpty && !title.isEmpty, busy: busy, submit: save) {
             GlassField(label: "Goal name", prompt: "Signed up", text: $name)
             VStack(alignment: .leading, spacing: 10) {
                 Eyebrow("Count")

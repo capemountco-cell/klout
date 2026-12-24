@@ -92,8 +92,7 @@ private struct InsightPage: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("\(insight.date) · \(model.siteName(insight.siteId))").font(.subheadline).foregroundStyle(Theme.secondary)
-                    Text(insight.title).font(.largeTitle.weight(.semibold)).tracking(-0.6).foregroundStyle(Theme.ink)
-                        .accessibilityAddTraits(.isHeader)
+                    Headline(insight.title)
                     Text(insight.explanation(currency: currency)).font(.body).foregroundStyle(Theme.ink)
                 }
                 VStack(alignment: .leading, spacing: 16) {

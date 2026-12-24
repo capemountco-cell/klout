@@ -51,18 +51,11 @@ struct OverviewView: View {
         }
     }
 
-    /// The two numbers that matter most, as a sentence.
+    /// The two numbers that matter most, on one line.
     private func greeting(_ o: Overview) -> some View {
-        let quiet = Color.white.opacity(0.55)
-        func strong(_ s: String) -> Text { Text(s).foregroundStyle(Theme.ink) }
-        let visitors = strong("\(Format.count(o.current.visitors)) \(o.current.visitors == 1 ? "visitor" : "visitors")")
-        let money = o.current.revenueMinor > 0
-            ? Text(" and made ").foregroundStyle(quiet) + strong(Format.money(minor: Double(o.current.revenueMinor), currency: o.currency, compact: true)) : Text("")
-        return (Text("You got ").foregroundStyle(quiet) + visitors + money + Text(" \(model.period.phrase).").foregroundStyle(quiet))
-            .font(.title.weight(.semibold)).tracking(-0.5).monospacedDigit()
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("greeting")
+        let visitors = "\(Format.count(o.current.visitors)) \(o.current.visitors == 1 ? "visitor" : "visitors")"
+        let money = o.current.revenueMinor > 0 ? " · " + Format.money(minor: Double(o.current.revenueMinor), currency: o.currency, compact: true) : ""
+        return Headline(visitors + money).monospacedDigit().accessibilityIdentifier("greeting")
     }
 
     @ViewBuilder private func content(_ o: Overview) -> some View {
