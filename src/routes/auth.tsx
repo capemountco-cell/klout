@@ -12,7 +12,6 @@ import {
   handleToEmail,
   isValidHandle,
   isValidPin,
-  normalizeHandle,
 } from "@/lib/device-session";
 
 export const Route = createFileRoute("/auth")({
@@ -32,17 +31,6 @@ export const Route = createFileRoute("/auth")({
   }),
   component: RestorePage,
 });
-
-/**
- * Accounts copied from the old database have no PIN here until their first
- * sign-in; the klout-restore Edge Function verifies it against the old one.
- */
-async function restoreCopiedAccount(handle: string, pin: string): Promise<boolean> {
-  const { error } = await supabase.functions.invoke("klout-restore", {
-    body: { handle: normalizeHandle(handle), pin },
-  });
-  return !error;
-}
 
 function RestorePage() {
   const navigate = useNavigate();
@@ -64,10 +52,7 @@ function RestorePage() {
     try {
       await supabase.auth.signOut();
       const credentials = { email: handleToEmail(handle), password: pin };
-      let { error } = await supabase.auth.signInWithPassword(credentials);
-      if (error && (await restoreCopiedAccount(handle, pin))) {
-        ({ error } = await supabase.auth.signInWithPassword(credentials));
-      }
+      const { error } = await supabase.auth.signInWithPassword(credentials);
       if (error) throw new Error("That handle and PIN don't match a workspace");
       navigate({ to: "/dashboard", replace: true });
     } catch (error) {

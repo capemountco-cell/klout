@@ -10,8 +10,6 @@ another app that shares that project.
 - `0003_klout_no_secret.sql`: functions that let the app run on the public key
   alone. Each checks its own authority (site key, revenue secret hash, share
   token hash, or workspace membership).
-- `functions/klout-restore/`: first sign-in for accounts copied from the old
-  Lovable Cloud database. Temporary; see the comment in the file.
 
 The SQL lives outside `supabase/migrations` so Lovable never runs it against a
 Cloud database.
