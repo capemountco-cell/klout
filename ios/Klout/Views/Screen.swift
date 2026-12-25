@@ -112,7 +112,7 @@ extension View {
     }
 }
 
-/// A form in a sheet, with its one action always in reach above the keyboard.
+/// A form in a sheet. Close stays at the top and its one action above the keyboard, however long it is.
 struct FormSheet<Content: View>: View {
     let title: String
     var detail: String?
@@ -126,17 +126,19 @@ struct FormSheet<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Headline(title)
-                        if let detail { Text(detail).font(.callout).foregroundStyle(Theme.secondary) }
-                    }
-                    Spacer(minLength: 12)
-                    CircleButton(icon: "xmark", label: "Close") { dismiss() }.disabled(busy)
-                }
+                if let detail { Text(detail).font(.callout).foregroundStyle(Theme.secondary) }
                 content
             }
-            .padding(Theme.gutter).padding(.top, 12)
+            .padding(.horizontal, Theme.gutter).padding(.top, 4).padding(.bottom, Theme.gutter)
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                Headline(title)
+                Spacer(minLength: 12)
+                CircleButton(icon: "xmark", label: "Close") { dismiss() }.disabled(busy)
+            }
+            .padding(.horizontal, Theme.gutter).padding(.top, 28).padding(.bottom, 8)
+            .background(Theme.sheet)
         }
         .scrollDismissesKeyboard(.interactively)
         .bottomAction {

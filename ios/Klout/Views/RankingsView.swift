@@ -480,7 +480,7 @@ struct AddKeywordSheet: View {
                 .textInputAutocapitalization(.never).submitLabel(.done)
             PickRow(label: "Website", options: model.sites.map { (UUID?.some($0.id), $0.name) }, selection: $siteID)
                 .padding(.horizontal, 20).panel(padding: 0)
-            if site != nil, domain == nil { Notice(icon: "globe", text: "This site has no domain. Add one with Edit, on its Setup page.") }
+            if site != nil, domain == nil { Notice(icon: "globe", text: "This site has no domain. Add one with Edit, on its page.") }
             VStack(alignment: .leading, spacing: 6) {
                 Toggle(isOn: $boost) { Text("Just launched?").font(.body.weight(.semibold)).foregroundStyle(Theme.ink) }
                     .toggleStyle(RowToggle()).accessibilityIdentifier("boostNew")

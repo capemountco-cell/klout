@@ -56,7 +56,9 @@ final class LiveFlowTests: XCTestCase {
         let key = try XCTUnwrap(code.label.components(separatedBy: "data-key=\"").last?.components(separatedBy: "\"").first)
         shot("03-site")
 
+        app.buttons["editSite"].tap()
         let sales = app.buttons["fold-sales"], create = app.buttons["Create a new secret"]
+        XCTAssertTrue(sales.waitForExistence(timeout: 10))
         reach(sales)
         sales.tap()
         XCTAssertTrue(create.waitForExistence(timeout: 5))
@@ -80,7 +82,10 @@ final class LiveFlowTests: XCTestCase {
         XCTAssertEqual(try post("revenue", ["key": key, "orderId": "1", "amountMinor": 4900, "currency": "USD", "anonId": "visitor-1"],
                                 ["x-revenue-secret": secret, "Content-Type": "application/json"]), 200)
 
-        XCTAssertTrue(app.descendants(matching: .any)["working"].firstMatch.waitForExistence(timeout: 30), "the first visit is noticed without asking")
+        expectation(for: NSPredicate(format: "label CONTAINS 'Working'"), evaluatedWith: app.buttons["fold-code"])
+        waitForExpectations(timeout: 30) // The first visit is noticed without asking.
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["metric-revenue"].waitForExistence(timeout: 20), "figures take the code's place")
         app.navigationBars.buttons.firstMatch.tap()
         let site = app.buttons["siteRow"].firstMatch
         XCTAssertTrue(site.waitForExistence(timeout: 10))
@@ -170,8 +175,8 @@ final class LiveFlowTests: XCTestCase {
         let status = app.buttons["siteRow"].firstMatch.label
         XCTAssertTrue(status.contains("Online now") || status.contains("Last visit"), "the visit shows on the list")
         app.buttons["siteRow"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["part-setup"].waitForExistence(timeout: 10))
-        app.buttons["part-setup"].tap()
+        XCTAssertTrue(app.buttons["editSite"].waitForExistence(timeout: 10))
+        app.buttons["editSite"].tap()
         let remove = app.buttons["Delete website"].firstMatch
         XCTAssertTrue(remove.waitForExistence(timeout: 10))
         for _ in 0..<8 where !remove.isHittable { app.swipeUp() }

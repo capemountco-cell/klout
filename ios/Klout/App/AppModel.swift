@@ -198,7 +198,7 @@ final class AppModel {
             do { id = try await backend.pageSite(sites: scope, path: path) } catch { pageError = Self.text(error); return }
         }
         guard let url = PageLink.url(domain: scope.first { $0.id == id }?.domain, path: path) else {
-            pageError = "Klout doesn't know this page's web address. Check the domain on the site's Setup page."
+            pageError = "Klout doesn't know this page's web address. Check the domain under Edit, on the site's page."
             return
         }
         page = OpenPage(url: url)

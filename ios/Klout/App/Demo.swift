@@ -8,7 +8,7 @@ enum Demo {
                            lastEventAt: Date(), createdAt: Date(), keys: [TrackingKey(publicKey: "rv_demo", revokedAt: nil)])
     static let sites = ProcessInfo.processInfo.arguments.contains("-demo-sites") ? [site, other("xvideo.it.com"), other("a-much-longer-name.example.com")] : [site]
     private static func other(_ domain: String) -> Site {
-        Site(id: UUID(), name: domain, domain: domain, currency: "USD", allowedHosts: [domain], lastEventAt: nil, createdAt: Date(), keys: [])
+        Site(id: UUID(), name: domain, domain: domain, currency: "USD", allowedHosts: [domain], lastEventAt: nil, createdAt: Date(), keys: [TrackingKey(publicKey: "rv_demo", revokedAt: nil)])
     }
     static let term = MentionTerm(id: UUID(), siteId: site.id, term: "xtube", lastError: nil, lastCheckedAt: Date())
 

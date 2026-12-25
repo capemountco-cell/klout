@@ -84,13 +84,23 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(app.buttons["keywordRow"].firstMatch.waitForExistence(timeout: 10))
         shot("demo-04a-google")
         checkTargets("Google")
-        app.buttons["part-setup"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["working"].firstMatch.waitForExistence(timeout: 10))
-        shot("demo-04b-setup")
+        XCTAssertFalse(app.buttons["part-setup"].exists, "Setup is part of Edit")
+        app.buttons["editSite"].tap()
+        let code = app.buttons["fold-code"], save = app.buttons["submit"]
+        XCTAssertTrue(code.waitForExistence(timeout: 10))
+        XCTAssertTrue(code.label.contains("Working"))
+        XCTAssertFalse(save.isEnabled, "nothing to save yet")
+        shot("demo-04b-edit")
         app.reveal(app.buttons["fold-sales"])
         app.buttons["fold-sales"].tap()
         XCTAssertTrue(app.buttons["Create a new secret"].waitForExistence(timeout: 5), "a section opens")
-        checkTargets("Setup")
+        shot("demo-04e-edit-sales")
+        checkTargets("Edit")
+        for _ in 0..<8 where !app.buttons["Delete website"].isHittable { app.swipeUp() }
+        XCTAssertTrue(app.buttons["Delete website"].isHittable, "the end can be reached")
+        shot("demo-04f-edit-end")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(code.waitForNonExistence(timeout: 10))
 
         app.buttons["tab-rankings"].tap()
         XCTAssertTrue(app.buttons["keywordRow"].firstMatch.waitForExistence(timeout: 10), "Rankings opens")
@@ -109,7 +119,7 @@ final class DemoTests: XCTestCase {
         shot("demo-04d-activity")
         checkTargets("Activity")
         app.buttons["tab-sites"].tap()
-        XCTAssertTrue(app.buttons["part-setup"].waitForExistence(timeout: 10), "the site is still open")
+        XCTAssertTrue(app.buttons["part-google"].waitForExistence(timeout: 10), "the site is still open")
         app.buttons["tab-sites"].tap()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10), "a second tap goes back to every site")
         shot("demo-05-sites")
@@ -133,8 +143,18 @@ final class DemoTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
         for _ in 0..<4 { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'siteRow' AND label CONTAINS 'a-much-longer'")).firstMatch.isHittable, "the last site can be reached")
+        let last = app.buttons.matching(NSPredicate(format: "identifier == 'siteRow' AND label CONTAINS 'a-much-longer'")).firstMatch
+        XCTAssertTrue(last.isHittable, "the last site can be reached")
         shot("demo-10b-all-sites-end")
+        // No visit yet, so its page shows the code to paste.
+        app.reveal(last)
+        last.tap()
+        XCTAssertTrue(app.staticTexts["Paste this into your site"].waitForExistence(timeout: 15))
+        shot("demo-10c-no-visits")
+        checkTargets("No visits")
+        app.buttons["editSite"].tap()
+        XCTAssertTrue(app.buttons["fold-code"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["fold-code"].label.contains("Waiting"))
     }
 
     func testInsights() {

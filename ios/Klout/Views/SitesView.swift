@@ -132,26 +132,27 @@ struct SiteStatus: View {
     }
 }
 
-/// Everything about one site, in four parts.
+/// Everything about one site, in three parts.
 struct SitePage: View {
     let id: UUID
     @Environment(AppModel.self) private var model
-    @State private var part: Part?
-    @State private var editing = false
+    @Environment(\.dismiss) private var dismiss
+    @State private var part = Part.traffic
+    @State private var editing: Site?
 
-    enum Part: String, CaseIterable { case traffic, google, live, setup; var title: String { rawValue.capitalized } }
+    enum Part: String, CaseIterable { case traffic, google, live; var title: String { rawValue.capitalized } }
 
     var body: some View {
         let site = model.sites.first { $0.id == id }
+        let online = model.siteID == id ? model.online.flatMap { $0 > 0 ? $0 : nil } : nil
         ScrollView {
             // The figures on hand can still be the last site's for a moment.
-            if let site, let part, model.siteID == id {
+            if let site, model.siteID == id {
                 Group {
                     switch part {
-                    case .traffic: TrafficSection()
+                    case .traffic: if site.lastEventAt == nil { InstallSteps(site: site) } else { TrafficSection() }
                     case .google: GoogleSection(siteID: id)
                     case .live: LiveSection()
-                    case .setup: SetupSection(site: site)
                     }
                 }
                 .padding(.horizontal, Theme.gutter).padding(.top, 12).padding(.bottom, 24)
@@ -164,10 +165,16 @@ struct SitePage: View {
                 ForEach(Part.allCases, id: \.self) { p in
                     let on = p == part
                     Button { part = p } label: {
-                        Text(p.title).font(.subheadline.weight(.semibold)).foregroundStyle(on ? Color.black : Color.white.opacity(0.8)).oneLine()
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                            .background(on ? Color.white : .clear, in: Capsule())
-                            .contentShape(Capsule())
+                        HStack(spacing: 6) {
+                            if p == .live, let online {
+                                Circle().fill(Theme.positive).frame(width: 8, height: 8)
+                                Text("\(Format.count(online)) live")
+                            } else { Text(p.title) }
+                        }
+                        .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(on ? Color.black : Color.white.opacity(0.8)).oneLine()
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(on ? Color.white : .clear, in: Capsule())
+                        .contentShape(Capsule())
                     }
                     .buttonStyle(PressableCard())
                     .accessibilityAddTraits(on ? .isSelected : [])
@@ -182,30 +189,66 @@ struct SitePage: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { FloatingBar() }
         .detailPage(site?.name ?? "Website")
         .toolbar {
-            if part == .setup {
-                Button("Edit") { editing = true }.font(.body.weight(.semibold)).frame(minWidth: 44, minHeight: 44)
-            } else if let online = model.online, model.siteID == id {
-                Button { part = .live } label: {
-                    HStack(spacing: 7) {
-                        Circle().fill(online > 0 ? Theme.positive : Color.white.opacity(0.35)).frame(width: 9, height: 9)
-                        Text("\(Format.count(online)) online").monospacedDigit()
-                    }
-                    .font(.subheadline.weight(.medium)).foregroundStyle(online > 0 ? Theme.positive : Theme.secondary).frame(minWidth: 44, minHeight: 44)
-                }
-                .accessibilityIdentifier("online")
+            if let site {
+                Button("Edit") { editing = site }.font(.body.weight(.semibold)).frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("editSite")
             }
         }
-        .sheet(isPresented: $editing) { AddSiteSheet(editing: site) }
-        .onAppear { if part == nil { part = site?.lastEventAt == nil ? .setup : .traffic } }
+        // Leave once the sheet is down, if the site was deleted in it.
+        .sheet(item: $editing, onDismiss: { if !model.sites.contains(where: { $0.id == id }) { dismiss() } }) { EditSiteSheet(site: $0) }
+        // Until the first visit, look for it without being asked.
+        .task(id: site?.lastEventAt == nil) {
+            while !Task.isCancelled, let now = model.sites.first(where: { $0.id == id }), now.lastEventAt == nil {
+                try? await Task.sleep(for: .seconds(5))
+                if !Task.isCancelled { await model.loadSites() }
+            }
+        }
     }
 }
 
-/// The code to paste, goals, posts and sales.
-struct SetupSection: View {
+/// The code to paste, in place of the figures until the first visit.
+struct InstallSteps: View {
     let site: Site
-    private var id: UUID { site.id }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let key = site.trackingKey {
+                Headline("Paste this into your site")
+                Text("It goes inside the <head> of every page. You can find it again under Edit.").font(.body).foregroundStyle(Theme.secondary)
+                CodeBlock(text: Snippet.html(key: key), primary: true)
+                SendCode(site: site, key: key)
+            }
+            HStack(spacing: 14) {
+                ProgressView().tint(.white)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Waiting for your first visit").font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
+                    Text("Open \(site.domain ?? "your site") once the code is in.").font(.callout).foregroundStyle(Theme.secondary)
+                }
+            }
+            .panel(padding: 16).accessibilityElement(children: .combine)
+        }
+    }
+}
+
+private struct SendCode: View {
+    let site: Site
+    let key: String
+    var body: some View {
+        ShareLink(item: "Please add this inside the <head> of every page on \(site.domain ?? site.name):\n\n\(Snippet.html(key: key))") { Text("Send to my developer") }
+            .buttonStyle(PillButton(kind: .secondary))
+    }
+}
+
+/// Everything that can be changed about a site: its address, code, goals, posts and sales.
+struct EditSiteSheet: View {
+    /// As it was when the sheet opened, for the moment after it's deleted.
+    private let opened: Site
+    private var id: UUID { opened.id }
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var domain: String
+    @State private var name: String
+    @State private var currency: String
+    @State private var busy = false
     @State private var goals: [Goal] = []
     @State private var sheet: Sheet?
     @State private var confirming: Confirm?
@@ -215,24 +258,51 @@ struct SetupSection: View {
     private enum Sheet: Identifiable { case goal, follow; var id: Self { self } }
     private enum Confirm { case delete, secret }
 
+    init(site: Site) {
+        opened = site
+        _domain = State(initialValue: site.domain ?? "")
+        _name = State(initialValue: site.name)
+        _currency = State(initialValue: site.currency)
+    }
+
+    private var site: Site { model.sites.first { $0.id == id } ?? opened }
+    private var host: String? { Host.normalize(domain) }
+    private var title: String { String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80)) }
+    private var changed: Bool { host != site.domain || title != site.name || currency != site.currency }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) { content(site) }
-            .task { await loadGoals() }
-            .task { await model.loadTerms() }
-            // Until the first visit, look for it without being asked.
-            .task(id: site.lastEventAt == nil) {
-                while site.lastEventAt == nil, !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(5))
-                    if !Task.isCancelled { await model.loadSites() }
-                }
+        FormSheet(title: "Edit website", detail: "Visits count from this domain and its subdomains.",
+                  action: "Save changes", enabled: host != nil && changed, busy: busy, submit: save) {
+            GlassField(label: "Domain", prompt: "xtube.fit", text: $domain, id: "domain")
+                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.done)
+            VStack(alignment: .leading, spacing: 12) { content(site) }
+        }
+        .task { await loadGoals() }
+        .task { await model.loadTerms() }
+        .sheet(item: $sheet) { which in
+            switch which {
+            case .goal: AddGoalSheet(siteID: id) { await loadGoals() }
+            case .follow: FollowSheet(siteID: id)
             }
-            .sheet(item: $sheet) { which in
-                switch which {
-                case .goal: AddGoalSheet(siteID: id) { await loadGoals() }
-                case .follow: FollowSheet(siteID: id)
-                }
-            }
-            .errorAlert($error)
+        }
+        .errorAlert($error)
+    }
+
+    private func save() {
+        guard let host, !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do { try await model.updateSite(id, name: title.isEmpty ? host : title, host: host, currency: currency); dismiss() } catch { self.error = AppModel.text(error) }
+        }
+    }
+
+    private func delete() {
+        busy = true
+        Task {
+            defer { busy = false }
+            do { try await model.deleteSite(id); dismiss() } catch { self.error = AppModel.text(error) }
+        }
     }
 
     private func loadGoals() async {
@@ -247,32 +317,16 @@ struct SetupSection: View {
     }
 
     @ViewBuilder private func content(_ s: Site) -> some View {
-        if let last = s.lastEventAt {
-            HStack(spacing: 12) {
-                Image(systemName: "checkmark").font(.body.weight(.bold)).foregroundStyle(Theme.positive).frame(width: 28)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Klout is working").font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
-                    Text("Last visit \(last.formatted(.relative(presentation: .named)))").font(.callout).foregroundStyle(Theme.secondary)
-                }
+        Fold(title: "Name and currency", detail: "\(title.isEmpty ? s.name : title), \(currency)", id: "moreOptions") {
+            GlassField(label: "Name", prompt: "Shown in the app", text: $name, id: "siteName")
+            PickRow(label: "Currency", options: AddSiteSheet.currencies, selection: $currency)
+        }
+        if let key = s.trackingKey {
+            Fold(title: "Your code", detail: s.lastEventAt.map { "Working, last visit \($0.formatted(.relative(presentation: .named)))" } ?? "Waiting for the first visit", id: "fold-code") {
+                Text("It goes inside the <head> of every page.").font(.callout).foregroundStyle(Theme.secondary)
+                CodeBlock(text: Snippet.html(key: key))
+                SendCode(site: s, key: key)
             }
-            .panel(padding: 16).accessibilityElement(children: .combine).accessibilityIdentifier("working")
-            if let key = s.trackingKey {
-                Fold(title: "Your code", detail: "Goes inside the <head> of every page", id: "fold-code") { CodeBlock(text: Snippet.html(key: key)) }
-            }
-        } else if let key = s.trackingKey {
-            Headline("Paste this into your site")
-            Text("It goes inside the <head> of every page.").font(.body).foregroundStyle(Theme.secondary)
-            CodeBlock(text: Snippet.html(key: key), primary: true)
-            ShareLink(item: "Please add this inside the <head> of every page on \(s.domain ?? s.name):\n\n\(Snippet.html(key: key))") { Text("Send to my developer") }
-                .buttonStyle(PillButton(kind: .secondary))
-            HStack(spacing: 14) {
-                ProgressView().tint(.white)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Waiting for your first visit").font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
-                    Text("Open \(s.domain ?? "your site") once the code is in.").font(.callout).foregroundStyle(Theme.secondary)
-                }
-            }
-            .panel(padding: 16).accessibilityElement(children: .combine)
         }
 
         let terms = model.terms.filter { $0.siteId == id }
@@ -333,9 +387,7 @@ struct SetupSection: View {
         Button("Delete website", role: .destructive) { confirming = .delete }
             .buttonStyle(PillButton(kind: .danger)).padding(.top, 8)
             .confirmationDialog("Delete \(s.name)?", isPresented: isConfirming(.delete), titleVisibility: .visible) {
-                Button("Delete website", role: .destructive) {
-                    Task { do { try await model.deleteSite(id); dismiss() } catch { self.error = AppModel.text(error) } }
-                }
+                Button("Delete website", role: .destructive) { delete() }
             } message: { Text("Its visits, sales, goals and keywords are deleted for good.") }
     }
 
@@ -366,7 +418,6 @@ struct CodeBlock: View {
 }
 
 struct AddSiteSheet: View {
-    var editing: Site?
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @AppStorage("tab") private var tab = AppTab.sites.rawValue
@@ -376,24 +427,20 @@ struct AddSiteSheet: View {
     @State private var busy = false
     @State private var error: String?
 
-    private static let currencies: [(value: String, label: String)] = Locale.commonISOCurrencyCodes
+    static let currencies: [(value: String, label: String)] = Locale.commonISOCurrencyCodes
         .map { ($0, "\($0)  \(Locale.current.localizedString(forCurrencyCode: $0) ?? "")") }
     private var host: String? { Host.normalize(domain) }
 
     var body: some View {
-        FormSheet(title: editing == nil ? "Add a website" : "Edit website",
-                  detail: editing == nil ? "Next, you get one line of code to paste into your site." : "Visits count from this domain and its subdomains.",
-                  action: editing == nil ? "Continue" : "Save changes", enabled: host != nil, busy: busy, submit: save) {
+        FormSheet(title: "Add a website", detail: "Next, you get one line of code to paste into your site.",
+                  action: "Continue", enabled: host != nil, busy: busy, submit: save) {
             GlassField(label: "Domain", prompt: "xtube.fit", text: $domain, id: "domain")
                 .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                .submitLabel(.done).onSubmit { if editing == nil { save() } }
+                .submitLabel(.done).onSubmit { save() }
             Fold(title: "More options", detail: "Name and currency", id: "moreOptions") {
                 GlassField(label: "Name", prompt: "Shown in the app", text: $name, id: "siteName")
                 PickRow(label: "Currency", options: Self.currencies, selection: $currency)
             }
-        }
-        .onAppear {
-            if let editing, domain.isEmpty { (domain, name, currency) = (editing.domain ?? "", editing.name, editing.currency) }
         }
         .errorAlert($error)
     }
@@ -405,12 +452,8 @@ struct AddSiteSheet: View {
         Task {
             defer { busy = false }
             do {
-                if let editing {
-                    try await model.updateSite(editing.id, name: title.isEmpty ? host : title, host: host, currency: currency)
-                } else {
-                    model.openSite = try await model.addSite(name: title.isEmpty ? host : title, host: host, currency: currency)
-                    tab = AppTab.sites.rawValue
-                }
+                model.openSite = try await model.addSite(name: title.isEmpty ? host : title, host: host, currency: currency)
+                tab = AppTab.sites.rawValue
                 dismiss()
             } catch { self.error = AppModel.text(error) }
         }
