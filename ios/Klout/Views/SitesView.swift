@@ -76,7 +76,7 @@ struct SitesView: View {
                     figure("Visitors", all.map { Format.count($0.current.visitors) }, all.flatMap { $0.current.change(.visitors, from: $0.previous) })
                     figure("Revenue", all.map { Format.money(minor: Double($0.current.revenueMinor), currency: $0.currency, compact: true) }, all.flatMap { $0.current.change(.revenue, from: $0.previous) })
                 }
-                Sparkline(values: Columns.fold(all?.points.map { Double($0.visitors) } ?? [], into: 45)).frame(height: 60).accessibilityHidden(true)
+                Sparkline(values: all?.points.map { Double($0.visitors) } ?? []).frame(height: 72).accessibilityHidden(true)
             }
             .padding(14)
             if let all, all.mixedCurrency { CardFooter { Text("Revenue covers only your \(all.currency) sites.") } }

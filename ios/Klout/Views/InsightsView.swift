@@ -59,7 +59,7 @@ private struct InsightRow: View {
                 Tile(icon: insight.up ? "arrow.up" : "arrow.down", color: insight.flag)
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Text(insight.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
-                    Text(insight.isToday ? "Today" : Period.date(insight.day)?.formatted(DayColumns.date) ?? "").quiet()
+                    Text(insight.isToday ? "Today" : Period.date(insight.day)?.formatted(DayLines.date) ?? "").quiet()
                 }
                 .lineLimit(1)
                 if !model.seenInsights.contains(insight.id) { Circle().fill(Theme.people).frame(width: 7, height: 7).accessibilityLabel("New") }
@@ -154,7 +154,7 @@ private struct InsightPage: View {
     private static let names = ["utm_source": "Source", "country": "Country", "device": "Device", "page": "First page"]
 }
 
-/// The range Klout expected each day as a grey pill, and where the day landed.
+/// The range Klout expected as a grey band, and the line the days really made.
 private struct InsightChart: View {
     let insight: Insight
     let label: String
@@ -166,24 +166,21 @@ private struct InsightChart: View {
         VStack(spacing: 8) {
             Canvas { context, size in
                 let spread = max(most - least, 1)
-                // Dots, not bars, so the scale doesn't have to start at zero.
+                // Nothing is filled down to a floor, so the scale doesn't have to start at zero.
                 let y = { (v: Double) in 12 + CGFloat((most - v) / spread) * (size.height - 24) }
-                for (i, p) in points.enumerated() {
-                    let b = ColumnDrawing.bar(i, of: points.count, in: size.width), x = b.x + b.width / 2, last = i == points.count - 1
-                    if let r = p.range {
-                        if last {
-                            var stem = Path()
-                            stem.move(to: CGPoint(x: x, y: y(min(max(p.actual, r.low), r.high))))
-                            stem.addLine(to: CGPoint(x: x, y: y(p.actual)))
-                            context.stroke(stem, with: .color(insight.flag), lineWidth: 3)
-                        }
-                        context.fill(ColumnDrawing.column(b.x, y(r.high), b.width, max(y(r.low) - y(r.high), 4)), with: .color(Theme.empty))
-                    }
-                    let radius: CGFloat = last ? 6 : 3.5
-                    context.fill(Path(ellipseIn: CGRect(x: x - radius, y: y(p.actual) - radius, width: radius * 2, height: radius * 2)), with: .color(last ? insight.flag : insight.color))
-                    if last {
-                        context.draw(Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink), at: CGPoint(x: x - 16, y: y(p.actual)), anchor: .trailing)
-                    }
+                let x = { (i: Int) in LineDrawing.x(i, of: points.count, in: size.width) }
+                let ranges = points.enumerated().compactMap { i, p in p.range.map { (x: x(i), low: y($0.low), high: y($0.high)) } }
+                if let first = ranges.first {
+                    var band = LineDrawing.curve(ranges.map { CGPoint(x: $0.x, y: $0.high) })
+                    for r in ranges.reversed() { band.addLine(to: CGPoint(x: r.x, y: r.low)) }
+                    band.addLine(to: CGPoint(x: first.x, y: first.high))
+                    context.fill(band, with: .color(Theme.raised))
+                }
+                let line = points.enumerated().map { i, p in CGPoint(x: x(i), y: y(p.actual)) }
+                context.stroke(LineDrawing.curve(line), with: .color(insight.color), style: LineDrawing.style(2))
+                if let last = line.last {
+                    LineDrawing.dot(last, radius: 5.5, color: insight.flag, in: context)
+                    context.draw(Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink), at: CGPoint(x: last.x - 14, y: last.y), anchor: .trailing)
                 }
             }
             .frame(height: 160)
@@ -198,5 +195,5 @@ private struct InsightChart: View {
         .accessibilityLabel("\(insight.measure.title) next to the range Klout expected, day by day")
     }
 
-    private func date(_ day: String?) -> String { day.flatMap(Period.date)?.formatted(DayColumns.date) ?? "" }
+    private func date(_ day: String?) -> String { day.flatMap(Period.date)?.formatted(DayLines.date) ?? "" }
 }

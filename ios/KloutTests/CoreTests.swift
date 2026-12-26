@@ -178,24 +178,76 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(cards[1].current.visitors, 0)
     }
 
-    func testColumns() {
-        XCTAssertEqual(Columns.height(50, of: 100, room: 150, least: 4), 75)
-        XCTAssertEqual(Columns.height(1, of: 10_000, room: 150, least: 4), 4, "one visitor still shows")
-        XCTAssertEqual(Columns.height(0, of: 100, room: 150, least: 4), 0)
-        XCTAssertEqual(Columns.height(0, of: 0, room: 150, least: 4), 0)
-        // Every column can be hit, and a finger past the edge gets the last one.
-        XCTAssertEqual((0..<30).map { Columns.index(at: (Double($0) + 0.5) / 30, count: 30) }, Array(0..<30))
-        XCTAssertEqual(Columns.index(at: 1.2, count: 30), 29)
-        XCTAssertEqual(Columns.index(at: -0.1, count: 30), 0)
-        XCTAssertEqual(Columns.rank(1), 1)
-        XCTAssertEqual(Columns.rank(100), 0, accuracy: 0.0001)
-        XCTAssertGreaterThan(Columns.rank(5) - Columns.rank(10), Columns.rank(85) - Columns.rank(90))
+    func testPlotTouch() {
+        // Every point can be hit, and a finger past the edge gets the last one.
+        XCTAssertEqual((0..<30).map { Plot.index(at: (Double($0) + 0.5) / 30, count: 30) }, Array(0..<30))
+        XCTAssertEqual(Plot.index(at: 1.2, count: 30), 29)
+        XCTAssertEqual(Plot.index(at: -0.1, count: 30), 0)
+    }
+
+    func testCurveStaysBetweenItsPoints() {
+        let y: [CGFloat] = [0, 0, 74, 198, 31, 31, 400, 0]
+        let p = y.enumerated().map { CGPoint(x: CGFloat($0) * 10, y: $1) }, m = Plot.slopes(p)
+        XCTAssertEqual(m.count, p.count)
+        for i in 1..<p.count {
+            let low = min(y[i - 1], y[i]) - 0.001, high = max(y[i - 1], y[i]) + 0.001
+            for t in stride(from: CGFloat(0), through: 1, by: 0.05) {
+                let a = y[i - 1], b = y[i - 1] + m[i - 1] * 10 / 3, c = y[i] - m[i] * 10 / 3, d = y[i], u = 1 - t
+                let at = u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d
+                XCTAssertTrue(at >= low && at <= high, "\(at) between points \(i - 1) and \(i)")
+            }
+        }
+        XCTAssertEqual(Plot.slopes([]), [])
+        XCTAssertEqual(Plot.slopes([.zero]), [0])
+        XCTAssertEqual(Plot.slopes([.zero, CGPoint(x: 2, y: 4)]), [2, 2])
+    }
+
+    func testAxis() {
+        XCTAssertEqual(Plot.half(of: 198, whole: true), 100)
+        XCTAssertEqual(Plot.half(of: 804, whole: true), 500)
+        XCTAssertEqual(Plot.half(of: 1, whole: true), 1)
+        XCTAssertEqual(Plot.half(of: 3, whole: true), 2, "nobody is half a visitor")
+        XCTAssertEqual(Plot.half(of: 0, whole: true), 1)
+        XCTAssertEqual(Plot.half(of: 0.031, whole: false), 0.02, accuracy: 0.0001)
+        for most in [1.0, 7, 19, 21, 99, 101, 4_999, 123_456] {
+            let half = Plot.half(of: most, whole: true)
+            XCTAssertGreaterThanOrEqual(half * 2, most)
+            XCTAssertLessThanOrEqual(half * 2, max(most * 2, 2), "the line uses at least half the room")
+        }
+    }
+
+    func testLineStartsBesideTheFirstVisit() {
+        XCTAssertEqual(Plot.start([0, 0, 0, 5, 0]), 2)
+        XCTAssertEqual(Plot.start([5, 0]), 0)
+        XCTAssertNil(Plot.start([0, 0]))
+    }
+
+    func testRankAxis() {
+        XCTAssertEqual(Plot.ranks([8, 14, 34]).first, 5)
+        XCTAssertEqual(Plot.ranks([8, 14, 34]).last, 50)
+        XCTAssertEqual(Plot.ranks([30]), [20, 30, 50])
+        XCTAssertEqual(Plot.ranks([1]), [1, 3])
+        XCTAssertEqual(Plot.ranks([100]), [50, 100])
+        XCTAssertEqual(Plot.ranks([]), [1, 10, 100])
+        XCTAssertLessThanOrEqual(Plot.ranks([1, 100]).count, 5)
+        let all = Plot.ranks([1, 100])
+        XCTAssertEqual(Plot.depth(1, in: all), 0)
+        XCTAssertEqual(Plot.depth(100, in: all), 1)
+        XCTAssertGreaterThan(Plot.depth(10, in: all) - Plot.depth(5, in: all), Plot.depth(90, in: all) - Plot.depth(85, in: all))
+    }
+
+    func testAxisMoney() {
+        // The currency sign depends on the phone's region.
+        XCTAssertTrue(Format.axis(minor: 10_000, currency: "USD").hasSuffix("100"))
+        XCTAssertTrue(Format.axis(minor: 150, currency: "USD").hasSuffix("1.50"))
+        XCTAssertTrue(Format.axis(minor: 2_500_000, currency: "USD").hasSuffix("25K"))
+        XCTAssertTrue(Format.axis(minor: 500, currency: "JPY").hasSuffix("500"))
     }
 
     func testMinutesEndWithTheCurrentOne() {
         let now = Date(timeIntervalSince1970: 1_800_000_030)
         let at = { (ago: Double, views: Int) in LivePoint(bucket: Date(timeIntervalSince1970: 1_800_000_000 - ago * 60), views: views) }
-        let m = Columns.minutes([at(0, 3), at(29, 2), at(30, 9)], now: now)
+        let m = Plot.minutes([at(0, 3), at(29, 2), at(30, 9)], now: now)
         XCTAssertEqual(m.count, 30)
         XCTAssertEqual(m.last, 3)
         XCTAssertEqual(m.first, 2, "older minutes are left out")
@@ -322,13 +374,13 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(KeywordGroup.make(all, by: .climb).map(\.domain), ["c.com", "b.com", "a.com"])
     }
 
-    func testFoldedColumns() {
-        XCTAssertEqual(Columns.fold([1, 2, 3], into: 14), [1, 2, 3])
-        XCTAssertEqual(Columns.fold([1, 2, 3, 4, 5], into: 2), [3, 12], "the newest column is whole")
-        let quarter = Columns.fold(Array(repeating: 1, count: 90), into: 14)
+    func testFoldedPoints() {
+        XCTAssertEqual(Plot.fold([1, 2, 3], into: 14), [1, 2, 3])
+        XCTAssertEqual(Plot.fold([1, 2, 3, 4, 5], into: 2), [3, 12], "the newest point is whole")
+        let quarter = Plot.fold(Array(repeating: 1, count: 90), into: 14)
         XCTAssertLessThanOrEqual(quarter.count, 14)
         XCTAssertEqual(quarter.reduce(0, +), 90, "nothing is lost")
-        XCTAssertEqual(Columns.fold([], into: 14), [])
+        XCTAssertEqual(Plot.fold([], into: 14), [])
     }
 
     func testDayGrid() {

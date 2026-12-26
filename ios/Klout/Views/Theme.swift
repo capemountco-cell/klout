@@ -28,6 +28,8 @@ enum Theme {
     static let warning = Color(rgb: 0xE0B044)
     /// A day or check with nothing in it.
     static let empty = Color(rgb: 0x3A3D42)
+    /// Lines that carry no number of their own, on a card.
+    static let muted = Color(rgb: 0x5A5D62)
 
     static let radius: CGFloat = 14
     static let gutter: CGFloat = 12

@@ -293,7 +293,7 @@ struct KeywordView: View {
             }
             .padding(14)
             CardFooter {
-                Text(ranked > 0 ? "Taller is closer to #1. A dot means not found." : k.lastCheckedAt.map { "Checked \($0.formatted(.relative(presentation: .named)))" } ?? "Not checked yet")
+                Text(ranked > 0 ? "Higher is closer to #1. Out means not found." : k.lastCheckedAt.map { "Checked \($0.formatted(.relative(presentation: .named)))" } ?? "Not checked yet")
             }
         }
         .panel(padding: 0)
@@ -394,38 +394,49 @@ private struct AllChecks: View {
     }
 }
 
-/// One column per check. Taller is closer to #1; a dot means it wasn't found.
+/// A point per check, #1 at the top. The line breaks where the site wasn't found.
 private struct RankChart: View {
     let checks: [RankCheck]
     @State private var picked: Int?
-    private let height: CGFloat = 116
+    private let gutter: CGFloat = 38
 
     var body: some View {
         let shown = Array(checks.suffix(30)), index = min(picked ?? shown.count - 1, shown.count - 1)
-        let best = shown.compactMap(\.position).min()
-        VStack(alignment: .leading, spacing: 6) {
+        let ranks = Plot.ranks(shown.compactMap(\.position))
+        VStack(alignment: .leading, spacing: 4) {
             Canvas { context, size in
-                let width = size.width, floor = size.height - 2, room = size.height - 22
-                ColumnDrawing.band(index, of: shown.count, in: context, size: size)
-                for (i, c) in shown.enumerated() {
-                    let b = ColumnDrawing.bar(i, of: shown.count, in: width)
-                    if let p = c.position {
-                        let h = 16 + CGFloat(Columns.rank(p)) * (room - 16)
-                        context.fill(ColumnDrawing.column(b.x, floor - h, b.width, h), with: .color(Theme.people))
-                        // Every number while there's room, then only the ones that matter.
-                        if shown.count <= 12 || i == index || (p == best && shown.lastIndex { $0.position == best } == i && abs(i - index) > 3) {
-                            ColumnDrawing.label("\(p)", at: b.x + b.width / 2, y: floor - h - 2, in: context, width: width)
-                        }
-                    } else {
-                        let d = min(b.width, 9)
-                        context.fill(Path(ellipseIn: CGRect(x: b.x + (b.width - d) / 2, y: floor - d, width: d, height: d)), with: .color(Theme.empty))
+                let width = size.width - gutter, top: CGFloat = 12, room: CGFloat = 100, out: CGFloat = 134
+                for r in ranks {
+                    let y = top + CGFloat(Plot.depth(r, in: ranks)) * room
+                    LineDrawing.rule(to: width, y: y, in: context)
+                    LineDrawing.mark("#\(r)", y: y, in: context, width: size.width)
+                }
+                LineDrawing.mark("Out", y: out, in: context, width: size.width)
+                let x = { (i: Int) in LineDrawing.x(i, of: shown.count, in: width) }
+                LineDrawing.cursor(x(index), height: out + 6, in: context)
+
+                let found = shown.enumerated().compactMap { i, c in c.position.map { (i: i, at: CGPoint(x: x(i), y: top + CGFloat(Plot.depth($0, in: ranks)) * room)) } }
+                var run: [CGPoint] = []
+                for (n, f) in found.enumerated() {
+                    if n > 0, found[n - 1].i != f.i - 1 {
+                        context.stroke(LineDrawing.curve(run), with: .color(Theme.people), style: LineDrawing.style(2))
+                        context.stroke(LineDrawing.curve([found[n - 1].at, f.at]), with: .color(Theme.muted), style: LineDrawing.style(1.5, dash: [1, 4]))
+                        run = []
                     }
+                    run.append(f.at)
+                }
+                context.stroke(LineDrawing.curve(run), with: .color(Theme.people), style: LineDrawing.style(2))
+                for f in found { LineDrawing.dot(f.at, radius: f.i == index ? 4.5 : 3, color: Theme.people, in: context) }
+                for (i, c) in shown.enumerated() where c.position == nil {
+                    let r: CGFloat = i == index ? 4 : 3, ring = Path(ellipseIn: CGRect(x: x(i) - r, y: out - r, width: r * 2, height: r * 2))
+                    context.fill(ring, with: .color(Theme.cardBottom))
+                    context.stroke(ring, with: .color(i == index ? Theme.ink : Theme.secondary), lineWidth: 1.5)
                 }
             }
-            .frame(height: height)
-            .overlay { PlotTouch { x, _ in picked = Columns.index(at: x, count: shown.count) } }
+            .frame(height: 142)
+            .overlay { PlotTouch { x, _ in picked = Plot.index(at: x, count: shown.count) }.padding(.trailing, gutter) }
             .accessibilityElement()
-            .accessibilityLabel("Position at each check. Taller is closer to number 1.")
+            .accessibilityLabel("Position at each check. Higher is closer to number 1.")
             .accessibilityValue("\(Self.when(shown[index].checkedAt)): \(Self.place(shown[index]))")
             .accessibilityAdjustableAction { picked = max(0, min(index + ($0 == .increment ? 1 : -1), shown.count - 1)) }
             .accessibilityIdentifier("rankChart")

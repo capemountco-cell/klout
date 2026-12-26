@@ -37,7 +37,7 @@ struct TrendCard<Metrics: View>: View {
     }
 
     private var chart: some View {
-        DayColumns(up: values(people), down: money.map(values), days: days, markers: ChartDays.markers(mentions, in: days), index: index, pick: pick)
+        DayLines(people: series(people), money: money.map(series), days: days, markers: ChartDays.markers(mentions, in: days), index: index, pick: pick)
             .accessibilityElement()
             .accessibilityLabel(money.map { "\(people.label) and \($0.label.lowercased()) by day" } ?? "\(people.label) by day")
             .accessibilityValue("\(DayName.long(days[index])): \(value(people)) \(people.label.lowercased())" + (money.map { ", \(value($0)) \($0.label.lowercased())" } ?? ""))
@@ -53,7 +53,7 @@ struct TrendCard<Metrics: View>: View {
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 ArrowButton(icon: "chevron.left", label: "Previous day") { picked = index - 1 }.disabled(index == 0)
-                Text(index == days.count - 1 ? "Today" : Period.date(days[index])?.formatted(DayColumns.date) ?? "")
+                Text(index == days.count - 1 ? "Today" : Period.date(days[index])?.formatted(DayLines.date) ?? "")
                     .font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink).oneLine().frame(minWidth: 52)
                     .accessibilityLabel(DayName.long(days[index]))
                     .accessibilityIdentifier("pickedDay")
@@ -80,6 +80,9 @@ struct TrendCard<Metrics: View>: View {
     }
 
     private func values(_ m: Metric) -> [Double] { overview.points.map { Summary(point: $0).value(m) } }
+    private func series(_ m: Metric) -> DaySeries {
+        DaySeries(values: values(m), color: m.color, whole: m != .conversion) { m.isMoney ? Format.axis(minor: $0, currency: overview.currency) : m.format($0, currency: overview.currency) }
+    }
     private func value(_ m: Metric) -> String { m.format(Summary(point: overview.points[index]).value(m), currency: overview.currency, compact: true) }
 }
 
@@ -132,7 +135,7 @@ private struct PostsCard: View {
                 if list.count > 3 {
                     NavigationLink { PostsView(title: DayName.long(day), posts: list) } label: { HeaderLink("View all") }.buttonStyle(PressableCard())
                 } else {
-                    Text(isToday ? "Today" : Period.date(day)?.formatted(DayColumns.date) ?? "").quiet()
+                    Text(isToday ? "Today" : Period.date(day)?.formatted(DayLines.date) ?? "").quiet()
                 }
             }
             if let error { Text(error).quiet().cardRow() }

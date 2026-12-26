@@ -105,9 +105,9 @@ struct LiveSection: View {
     }
 
     private func minutes(_ series: [LivePoint]) -> some View {
-        let views = Columns.minutes(series, now: Date())
+        let views = Plot.minutes(series, now: Date())
         return VStack(spacing: 6) {
-            Sparkline(values: views.map(Double.init), color: Theme.positive).frame(height: 56)
+            Sparkline(values: views.map(Double.init), color: Theme.positive).frame(height: 72)
             HStack {
                 Text("30 min ago")
                 Spacer()

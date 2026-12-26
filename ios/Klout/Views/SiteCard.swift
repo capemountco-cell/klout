@@ -16,7 +16,7 @@ struct SiteRow: View {
             }
             Spacer(minLength: 4)
             if let figures, !typeSize.isAccessibilitySize {
-                Sparkline(values: Columns.fold(figures.points.map { Double($0.visitors) }, into: 14)).frame(width: 74, height: 26).accessibilityHidden(true)
+                Sparkline(values: Plot.fold(figures.points.map { Double($0.visitors) }, into: 30)).frame(width: 74, height: 26).accessibilityHidden(true)
             }
             if let f = figures?.current {
                 VStack(alignment: .trailing, spacing: 1) {
