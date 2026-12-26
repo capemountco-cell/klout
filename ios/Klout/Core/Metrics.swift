@@ -87,6 +87,13 @@ enum Series {
     }
 }
 
+extension SiteSeries {
+    /// Two stretches of time, one after the other, for each site.
+    static func join(_ first: [SiteSeries], _ then: [SiteSeries]) -> [SiteSeries] {
+        then.map { t in SiteSeries(siteId: t.siteId, series: (first.first { $0.siteId == t.siteId }?.series ?? []) + t.series) }
+    }
+}
+
 struct SiteFigures: Codable, Identifiable {
     let siteId: UUID
     let points: [DailyPoint]

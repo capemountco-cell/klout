@@ -10,15 +10,46 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(PostgresDate.parse("yesterday"))
     }
 
-    func testPeriodsAreWholeUTCDaysAndAdjacent() throws {
-        let now = try XCTUnwrap(PostgresDate.parse("2026-03-02T23:30:00+00:00"))
+    func testPeriodsAreWholeLocalDaysAndAdjacent() throws {
+        let now = try XCTUnwrap(Period.date("2026-03-02T23")).addingTimeInterval(1800)
         XCTAssertEqual(Period.day(Period.week.start(now: now)), "2026-02-24")
         XCTAssertEqual(Period.day(Period.week.previousStart(now: now)), "2026-02-17")
         XCTAssertEqual(Period.date("2026-02-24"), Period.week.start(now: now))
         XCTAssertNil(Period.date("nope"))
         // Visits from the last moments still count when the phone's clock is behind.
-        XCTAssertEqual(Period.end(now: now).timeIntervalSince(Period.utc.startOfDay(for: now)), 86400)
-        XCTAssertGreaterThan(Period.end(now: now), now)
+        XCTAssertEqual(Period.week.end(now: now).timeIntervalSince(Period.calendar.startOfDay(for: now)), 86400)
+        XCTAssertGreaterThan(Period.week.end(now: now), now)
+    }
+
+    func testTodayAndYesterday() throws {
+        let midnight = try XCTUnwrap(Period.date("2026-03-02")), now = midnight.addingTimeInterval(9.5 * 3600)
+        XCTAssertEqual(Period.hour(now), "2026-03-02T09")
+        XCTAssertEqual(Period.date("2026-03-02T09"), midnight.addingTimeInterval(9 * 3600))
+        XCTAssertNil(Period.date("2026-03-02T24"))
+        XCTAssertNil(Period.date("2026-03-02Tx"))
+
+        XCTAssertEqual(Period.today.start(now: now), midnight)
+        XCTAssertEqual(Period.today.end(now: now), Period.date("2026-03-03"))
+        XCTAssertEqual(Period.today.previousStart(now: now), Period.date("2026-03-01"))
+        XCTAssertEqual(Period.today.previousEnd(now: now), now.addingTimeInterval(-86400), "compared with yesterday up to the same time")
+
+        XCTAssertEqual(Period.yesterday.start(now: now), Period.date("2026-03-01"))
+        XCTAssertEqual(Period.yesterday.end(now: now), midnight.addingTimeInterval(-1))
+        XCTAssertEqual(Period.yesterday.previousStart(now: now), Period.date("2026-02-28"))
+        XCTAssertEqual(Period.yesterday.previousEnd(now: now), Period.date("2026-03-01")!.addingTimeInterval(-1))
+        XCTAssertNil(Period(rawValue: 0), "nothing saved yet isn't a period")
+        XCTAssertEqual(Period.allCases.map(\.days), [1, 1, 7, 30, 90])
+    }
+
+    func testHoursSplitLikeDays() {
+        let id = UUID()
+        let joined = SiteSeries.join([SiteSeries(siteId: id, series: [DailyPoint(day: "2026-03-01T23", visitors: 2)])],
+                                     [SiteSeries(siteId: id, series: [DailyPoint(day: "2026-03-02T00", visitors: 3), DailyPoint(day: "2026-03-02T01", visitors: 1)])])
+        let site = SiteFigures.split(joined, from: "2026-03-02", visitors: [id: 3], before: [id: 2])[0]
+        XCTAssertEqual(site.points.map(\.day), ["2026-03-02T00", "2026-03-02T01"])
+        XCTAssertEqual(site.current.visitors, 3)
+        XCTAssertEqual(site.previous.visitors, 2)
+        XCTAssertEqual(SiteSeries.join([], joined).first?.series.count, 3)
     }
 
     func testSummaryUsesDistinctVisitorsAndHandlesZero() {

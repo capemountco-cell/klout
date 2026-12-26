@@ -12,7 +12,7 @@ struct MentionTerm: Codable, Identifiable, Hashable {
     }
 }
 
-/// How many posts one UTC day had, with up to two of their authors' pictures.
+/// How many posts one day had, with up to two of their authors' pictures.
 struct MentionDay: Codable, Hashable {
     let day: String
     let count: Int

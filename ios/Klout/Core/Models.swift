@@ -28,7 +28,7 @@ struct Site: Codable, Identifiable, Hashable {
     var trackingKey: String? { keys.first { $0.revokedAt == nil }?.publicKey }
 }
 
-/// One site's figures for one UTC day.
+/// One site's figures for one day, or one hour of it.
 struct DailyPoint: Codable, Hashable {
     let day: String
     var visitors = 0

@@ -41,8 +41,7 @@ private struct AllInsights: View {
 
 private extension Insight {
     var date: String {
-        var s = Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide)
-        s.timeZone = Period.utc.timeZone
+        let s = Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide)
         return isToday ? "Today" : Period.date(day).map { $0.formatted(s) } ?? day
     }
     var color: Color { measure == .revenue ? Theme.money : Theme.people }
