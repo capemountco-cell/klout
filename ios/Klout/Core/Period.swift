@@ -4,9 +4,7 @@ import Foundation
 enum Period: Int, CaseIterable, Identifiable, Codable {
     case week = 7, month = 30, quarter = 90
     var id: Int { rawValue }
-    var label: String { "\(rawValue)D" }
     var days: Int { rawValue }
-    /// Ends the sentence on the overview.
 
     static let utc: Calendar = {
         var c = Calendar(identifier: .gregorian)
