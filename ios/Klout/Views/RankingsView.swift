@@ -78,8 +78,8 @@ struct RankingsView: View {
             Text(g.domain).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
             Chip("\(g.keywords.count)").accessibilityLabel(g.keywords.count == 1 ? "1 keyword" : "\(g.keywords.count) keywords")
             Spacer(minLength: 8)
-            if g.rising > 0 { MoveMark(icon: "arrow.up", text: "\(g.rising)", color: Theme.positive).accessibilityLabel("\(g.rising) up") }
-            if g.falling > 0 { MoveMark(icon: "arrow.down", text: "\(g.falling)", color: Theme.negative).accessibilityLabel("\(g.falling) down") }
+            if g.rising > 0 { MoveMark(text: "\(g.rising) up", color: Theme.positive) }
+            if g.falling > 0 { MoveMark(text: "\(g.falling) down", color: Theme.negative) }
             Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
                 .rotationEffect(.degrees(open ? 180 : 0)).frame(width: 14)
         }
@@ -201,7 +201,7 @@ struct MovementBadge: View {
         case .up(let n): badge("arrow.up", "\(n)", Theme.positive, "Up \(n), was #\(keyword.previousPosition ?? 0)")
         case .down(let n): badge("arrow.down", "\(n)", Theme.negative, "Down \(n), was #\(keyword.previousPosition ?? 0)")
         case .entered: badge("arrow.up", "New", Theme.positive, "Entered the top \(depth)")
-        case .left: badge("arrow.down", "from #\(keyword.previousPosition ?? 0)", Theme.negative, "Left the top \(depth), was #\(keyword.previousPosition ?? 0)")
+        case .left: badge("arrow.down", "Out", Theme.negative, "Left the top \(depth), was #\(keyword.previousPosition ?? 0)")
         case .same: badge(nil, "Same", Theme.secondary, "No change")
         case .outside: badge(nil, "Same", Theme.secondary, "Still outside the top \(depth)")
         case .first: badge(nil, "First check", Theme.secondary, "First check, nothing to compare yet")

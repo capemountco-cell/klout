@@ -3,6 +3,7 @@ import SwiftUI
 /// Every site on one screen: what just changed, the totals, then each site.
 struct SitesView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var path: [Route] = []
     @State private var sheet: Sheet?
     /// The figures for every site together. Kept apart from the model's, which
@@ -70,7 +71,8 @@ struct SitesView: View {
         VStack(spacing: 0) {
             CardHeader(title: "All sites") { PeriodMenu() }
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .top, spacing: 10) {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+                layout {
                     figure("Visitors", all.map { Format.count($0.current.visitors) }, all.flatMap { $0.current.change(.visitors, from: $0.previous) })
                     figure("Revenue", all.map { Format.money(minor: Double($0.current.revenueMinor), currency: $0.currency, compact: true) }, all.flatMap { $0.current.change(.revenue, from: $0.previous) })
                 }
@@ -163,7 +165,7 @@ struct SitePage: View {
             HStack(spacing: 8) {
                 Segments(options: Part.allCases.map { .init(value: $0, label: $0.title, id: "part-\($0.rawValue)") }, selection: $part)
                 Spacer(minLength: 0)
-                if part == .traffic, site?.lastEventAt != nil { PeriodMenu() }
+                if part == .traffic, site?.lastEventAt != nil { PeriodMenu().dynamicTypeSize(...DynamicTypeSize.xxLarge) }
             }
             .padding(.leading, Theme.gutter).padding(.trailing, 16)
             .background(Theme.background)
@@ -175,6 +177,8 @@ struct SitePage: View {
                     Text(site?.name ?? "Website").font(.callout.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
                     if let online { LivePill(text: "\(Format.count(online)) live") }
                 }
+                // The bar doesn't make room when the count arrives later, so hold it from the start.
+                .frame(width: 190)
             }
             ToolbarItem(placement: .primaryAction) {
                 if let site {

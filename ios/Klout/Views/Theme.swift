@@ -162,6 +162,7 @@ struct LivePill: View {
             Circle().fill(Theme.positive).frame(width: 6, height: 6)
             Text(text).font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(Theme.positive).lineLimit(1)
         }
+        .fixedSize().dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .padding(.horizontal, 9).padding(.vertical, 4)
         .background(Theme.positive.opacity(0.17), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
         .accessibilityElement(children: .combine)
@@ -357,19 +358,18 @@ struct Segments<T: Hashable>: View {
     struct Option { let value: T; let label: String; var id = "" }
     let options: [Option]
     @Binding var selection: T
-    /// Shares the whole width.
-    var wide = false
-    /// Without a frame, for the top of a card.
+    /// Without a frame and spread out, for the top of a card.
     var bare = false
 
     var body: some View {
         HStack(spacing: 0) {
             ForEach(options, id: \.value) { o in
+                if bare, o.value != options.first?.value { Spacer(minLength: 0) }
                 let on = o.value == selection
                 Button { selection = o.value } label: {
                     Text(o.label).font(.subheadline.weight(.medium)).foregroundStyle(on ? Theme.ink : Theme.secondary).oneLine()
-                        .padding(.horizontal, bare ? 5 : 11)
-                        .frame(maxWidth: wide ? .infinity : nil, minHeight: 30)
+                        .padding(.horizontal, bare ? 6 : 11)
+                        .frame(minHeight: 30)
                         .background(on ? Theme.picked : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .frame(minWidth: Theme.tap, minHeight: Theme.tap)
                         .contentShape(Rectangle())
@@ -380,6 +380,8 @@ struct Segments<T: Hashable>: View {
             }
         }
         .padding(.horizontal, bare ? 0 : 3)
+        // The largest sizes would push the choices off the screen.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .background {
             if !bare {
                 RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.well)
@@ -432,7 +434,7 @@ struct AlertStepper: View {
             Tile(icon: "bell.fill", color: Theme.people)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Alert me").font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
-                Text("When it moves \(value) \(value == 1 ? "place" : "places")").quiet()
+                Text("Moves \(value) \(value == 1 ? "place" : "places")").quiet()
             }
             Spacer(minLength: 8)
             HStack(spacing: 0) {

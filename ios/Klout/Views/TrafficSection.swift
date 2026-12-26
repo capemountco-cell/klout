@@ -82,7 +82,7 @@ struct TrafficSection: View {
     private func breakdown(_ o: Overview) -> some View {
         let picked = Binding(get: { dimension }, set: { dimensionID = $0.rawValue })
         return VStack(spacing: 0) {
-            Segments(options: Dimension.allCases.map { .init(value: $0, label: $0.title) }, selection: picked, wide: true, bare: true).padding(.horizontal, 4)
+            Segments(options: Dimension.allCases.map { .init(value: $0, label: $0.title) }, selection: picked, bare: true).padding(.horizontal, 4)
             Hairline()
             BarList(rows: (o.breakdowns[dimension.rawValue] ?? []).map { .init(id: $0.key, label: dimension.label(for: $0.key), value: $0.visitors) },
                     empty: dimension == .goal ? "No goals reached yet. Add goals under Edit." : "No visits in this period.",
