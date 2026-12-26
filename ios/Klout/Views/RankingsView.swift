@@ -90,15 +90,19 @@ struct RankingsView: View {
 /// Keywords one under the other, and what the bolt means.
 private struct KeywordRows: View {
     let keywords: [Keyword]
+    @Environment(AppModel.self) private var model
     var body: some View {
         VStack(spacing: 0) {
             ForEach(keywords) { k in
                 // The country matters only when a phrase is tracked in several.
-                NavigationLink(value: Route.keyword(k.id)) { KeywordRow(keyword: k, showsCountry: keywords.contains { $0.id != k.id && $0.keyword == k.keyword }) }
-                    .buttonStyle(RowStyle())
-                    .accessibilityIdentifier("keywordRow")
+                SwipeToDelete(id: k.id, name: k.keyword) { try await model.deleteKeyword(k.id) } content: {
+                    NavigationLink(value: Route.keyword(k.id)) { KeywordRow(keyword: k, showsCountry: keywords.contains { $0.id != k.id && $0.keyword == k.keyword }) }
+                        .buttonStyle(RowStyle())
+                        .accessibilityIdentifier("keywordRow")
+                }
             }
         }
+        .animation(.snappy, value: keywords.map(\.id))
         .padding(.vertical, 4)
         if keywords.contains(where: { $0.isBoosted() }) {
             CardFooter {

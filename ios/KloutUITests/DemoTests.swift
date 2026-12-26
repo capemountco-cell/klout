@@ -216,6 +216,51 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(rows.count, 6, "still folded after a restart")
     }
 
+    func testSwipeToDelete() {
+        app.launchArguments = ["-demo", "-tab", "rankings", "-closedDomains", ""]
+        app.launch()
+        let rows = app.buttons.matching(identifier: "keywordRow"), delete = app.buttons["deleteRow"]
+        let named = { (name: String) in rows.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch }
+        let row = named("yoga at home"), other = named("free workout videos")
+        XCTAssertTrue(row.waitForExistence(timeout: 90))
+        XCTAssertEqual(rows.count, 8)
+        XCTAssertFalse(delete.exists)
+        let swipe = { (e: XCUIElement) in
+            let from = e.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+            from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -150, dy: 0)))
+        }
+
+        swipe(row)
+        XCTAssertTrue(delete.waitForExistence(timeout: 5), "a swipe uncovers Delete")
+        XCTAssertEqual(rows.count, 8, "and deletes nothing by itself")
+        shot("demo-24-swipe")
+        checkTargets("Swiped row")
+
+        // Only one row is open at a time, and a tap on it closes it.
+        swipe(other)
+        XCTAssertTrue(app.buttons["Delete free workout videos"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Delete yoga at home"].waitForNonExistence(timeout: 5))
+        other.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)).tap()
+        XCTAssertTrue(delete.waitForNonExistence(timeout: 5), "a tap on the row closes it")
+
+        // Swiping up over the rows still scrolls the page.
+        let before = row.frame.minY
+        let grip = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        grip.press(forDuration: 0.05, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: -200)))
+        XCTAssertLessThan(row.frame.minY, before - 20, "rows don't hold on to a scroll")
+        app.reveal(row)
+
+        swipe(row)
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 10), "the keyword is gone")
+        XCTAssertEqual(rows.count, 7)
+        // A tap still opens a keyword.
+        app.reveal(other)
+        other.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["rankChart"].firstMatch.waitForExistence(timeout: 10))
+    }
+
     func testRankTimeline() {
         app.launchArguments = ["-demo", "-tab", "rankings", "-closedDomains", "flipagram.org weheartit.net"]
         app.launch()

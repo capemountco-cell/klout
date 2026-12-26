@@ -21,6 +21,8 @@ final class AppModel {
     var openSite: UUID?
     /// Goes up each time a tab is tapped while it's already showing.
     var homeTaps: [String: Int] = [:]
+    /// The row whose Delete button shows. One at a time.
+    var swiped: UUID?
 
     private(set) var overview: Overview?
     private(set) var overviewError: String?
@@ -298,6 +300,9 @@ final class AppModel {
     }
 
     func deleteKeyword(_ id: UUID) async throws {
+        #if DEBUG
+        if Demo.on { return keywords.removeAll { $0.id == id } }
+        #endif
         try await backend.delete("klout_keywords", id: id)
         keywords.removeAll { $0.id == id }
         DiskCache.save(keywords, for: "keywords")

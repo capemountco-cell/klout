@@ -94,9 +94,9 @@ private struct InsightPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     InsightChart(insight: insight, label: insight.measure.text(insight.actual, currency: currency)).padding(14)
                     CardFooter {
-                        key("Expected") { Capsule().fill(Theme.empty).frame(width: 6, height: 14) }
+                        key("Expected") { RoundedRectangle(cornerRadius: 3).fill(Theme.empty).frame(width: 14, height: 10) }
                         Spacer(minLength: 4)
-                        key(insight.measure.title) { Circle().fill(insight.color).frame(width: 8, height: 8) }
+                        key(insight.measure.title) { Capsule().fill(insight.color).frame(width: 14, height: 2) }
                         Spacer(minLength: 4)
                         key("Unusual day") { Circle().fill(insight.flag).frame(width: 11, height: 11) }
                     }
