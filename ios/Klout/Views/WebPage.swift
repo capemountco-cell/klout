@@ -13,26 +13,26 @@ struct WebPage: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(web.title.isEmpty ? url.host ?? "" : web.title).font(.headline).foregroundStyle(Theme.ink)
-                    Text((web.current ?? url).host.map { $0 + ((web.current ?? url).path) } ?? "").font(.subheadline).foregroundStyle(Theme.secondary)
+                    Text(web.title.isEmpty ? url.host ?? "" : web.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink)
+                    Text((web.current ?? url).host.map { $0 + ((web.current ?? url).path) } ?? "").quiet()
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("webTitle")
-                CircleButton(icon: "xmark", label: "Close page") { dismiss() }
+                IconButton(icon: "xmark", label: "Close page") { dismiss() }
             }
-            .padding(.horizontal, Theme.gutter).padding(.vertical, 8)
+            .padding(.horizontal, Theme.gutter).padding(.vertical, 4)
 
             ZStack {
                 WebContent(web: web).ignoresSafeArea(edges: .horizontal)
                 if let problem = web.problem {
-                    VStack(spacing: 20) {
-                        Text("This page didn't open").font(.title3.weight(.semibold)).foregroundStyle(Theme.ink)
+                    VStack(spacing: 12) {
+                        Text("This page didn't open").font(.headline).foregroundStyle(Theme.ink)
                         Text(problem).font(.callout).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
-                        Button("Try again") { web.load(url) }.buttonStyle(PillButton())
+                        Button("Try again") { web.load(url) }.buttonStyle(BoxButton())
                     }
-                    .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.black)
+                    .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.background)
                 } else if web.loading {
                     ProgressView().controlSize(.large).tint(.white).padding(20).background(.black.opacity(0.6), in: Circle())
                 }
@@ -40,20 +40,20 @@ struct WebPage: View {
 
             // In thumb reach.
             HStack {
-                CircleButton(icon: "chevron.left", label: "Back") { web.view.goBack() }.disabled(!web.canGoBack)
+                IconButton(icon: "chevron.left", label: "Back") { web.view.goBack() }.disabled(!web.canGoBack)
                 Spacer()
-                CircleButton(icon: "arrow.clockwise", label: "Reload") { web.load(web.current ?? url) }
+                IconButton(icon: "arrow.clockwise", label: "Reload") { web.load(web.current ?? url) }
                 Spacer()
                 ShareLink(item: web.current ?? url) {
-                    Image(systemName: "square.and.arrow.up").font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
-                        .frame(width: Theme.tap, height: Theme.tap).background(Theme.raised, in: Circle()).contentShape(Circle())
+                    IconBox(icon: "square.and.arrow.up")
                 }
+                .buttonStyle(PressableCard())
                 Spacer()
-                CircleButton(icon: "safari", label: "Open in Safari") { openURL(web.current ?? url) }
+                IconButton(icon: "safari", label: "Open in Safari") { openURL(web.current ?? url) }
             }
-            .padding(.horizontal, 28).padding(.vertical, 10)
+            .padding(.horizontal, 28).padding(.vertical, 4)
         }
-        .background(Color.black)
+        .background(Theme.background)
         .task { await web.start(url) }
     }
 }

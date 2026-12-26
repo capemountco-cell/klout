@@ -1,54 +1,85 @@
 import SwiftUI
 
-/// Everything that moved, newest first.
+/// Everything that moved, newest first, along a line.
 struct ActivityView: View {
     @Environment(AppModel.self) private var model
     @State private var settings = false
+    @State private var show = Show.all
+    @State private var notifying = RankNotifier.isEnabled
+    @State private var path: [Route] = []
+
+    private enum Show: String, CaseIterable { case all = "All", up = "Up", down = "Down" }
 
     var body: some View {
-        NavigationStack {
-            Screen(refresh: { await model.loadRankings() }) {
+        NavigationStack(path: $path) {
+            Screen(name: "Activity", refresh: { await model.loadRankings() }) {
                 Headline("Activity")
             } actions: {
-                EmptyView()
+                IconButton(icon: "slider.horizontal.3", label: "Settings") { settings = true }
             } content: {
-                if model.alerts.isEmpty {
-                    if model.rankingsLoaded {
-                        Text("Nothing has moved yet. When a keyword goes up or down in Google, it shows up here.").font(.body).foregroundStyle(Theme.secondary)
-                    } else if let error = model.rankingsError {
-                        Notice(icon: "wifi.exclamationmark", text: error)
-                    } else {
-                        ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, minHeight: 200)
+                VStack(spacing: 0) {
+                    CardHeader(title: "Ranking changes") {
+                        Menu {
+                            Picker("Show", selection: $show) { ForEach(Show.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                        } label: { MenuLabel(show.rawValue) }
+                            .accessibilityLabel("Show \(show.rawValue.lowercased())")
                     }
+                    timeline
                 }
-                ForEach(days, id: \.day) { d in
-                    SectionTitle(title(d.day)).padding(.top, 4)
-                    VStack(spacing: 0) {
-                        ForEach(d.alerts) { a in
-                            if a.id != d.alerts.first?.id { Hairline() }
-                            AlertLink(alert: a) { AlertRow(alert: a) }.accessibilityIdentifier("alert")
-                        }
-                    }
-                    .panel(padding: 0)
-                }
-                if !RankNotifier.isEnabled {
-                    Button("Notify me about changes") { settings = true }.buttonStyle(PillButton(kind: .secondary)).padding(.top, 4)
-                }
+                .panel(padding: 0)
+                if !notifying { offer }
             }
             .navigationDestination(for: Route.self) { if case .keyword(let id) = $0 { KeywordView(id: id) } }
-            .sheet(isPresented: $settings) { SettingsView() }
+            .sheet(isPresented: $settings, onDismiss: { notifying = RankNotifier.isEnabled }) { SettingsView() }
+            .onAppear { notifying = RankNotifier.isEnabled }
+            .onChange(of: model.homeTaps[AppTab.activity.rawValue]) { _, _ in path = [] }
             .task { await model.loadRankings() }
             .onReceive(NotificationCenter.default.publisher(for: NotificationHandler.opened)) { _ in Task { await model.loadRankings() } }
         }
     }
 
-    private var days: [(day: Date, alerts: [RankAlert])] {
-        Dictionary(grouping: model.alerts) { Calendar.current.startOfDay(for: $0.createdAt) }
-            .map { ($0.key, $0.value.sorted { $0.createdAt > $1.createdAt }) }.sorted { $0.day > $1.day }
+    @ViewBuilder private var timeline: some View {
+        let alerts = model.alerts.sorted { $0.createdAt > $1.createdAt }.filter { show == .all || $0.isGood == (show == .up) }
+        if alerts.isEmpty {
+            if model.rankingsLoaded {
+                Text(show == .all ? "Nothing has moved yet. When a keyword goes up or down in Google, it shows up here." : "Nothing here yet.").quiet().padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if let error = model.rankingsError {
+                Text(error).quiet().cardRow()
+            } else {
+                ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 120)
+            }
+        } else {
+            LazyVStack(spacing: 0) {
+                ForEach(Array(alerts.enumerated()), id: \.element.id) { i, a in
+                    // Each day is named once, beside its first change.
+                    let first = i == 0 || !Calendar.current.isDate(a.createdAt, inSameDayAs: alerts[i - 1].createdAt)
+                    AlertLink(alert: a) { TimelineRow(alert: a, day: first ? Self.day(a.createdAt) : nil, last: i == alerts.count - 1) }
+                        .accessibilityIdentifier("alert")
+                }
+            }
+            .padding(.top, 10).padding(.bottom, 4)
+        }
     }
 
-    private func title(_ day: Date) -> String {
-        Calendar.current.isDateInToday(day) ? "Today" : Calendar.current.isDateInYesterday(day) ? "Yesterday" : day.formatted(.dateTime.weekday(.wide).day().month(.wide))
+    private var offer: some View {
+        HStack(alignment: .top, spacing: 11) {
+            Tile(icon: "bell.fill", color: Theme.warning)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Get these on your lock screen").font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
+                Text("A notification when a rank moves.").font(.footnote).foregroundStyle(Color(rgb: 0xCDBE9F))
+                Button("Turn on") {
+                    // Settings explains what to do when iOS has them blocked.
+                    Task { if await RankNotifier.enable() { withAnimation { notifying = true } } else { settings = true } }
+                }
+                .buttonStyle(BoxButton())
+            }
+        }
+        .banner()
+    }
+
+    private static func day(_ d: Date) -> String {
+        Calendar.current.isDateInToday(d) ? "Today" : Calendar.current.isDateInYesterday(d) ? "Yesterday" : d.formatted(.dateTime.day().month(.abbreviated))
     }
 }
 
@@ -64,24 +95,43 @@ struct AlertLink<Label: View>: View {
     }
 }
 
-struct AlertRow: View {
+extension RankAlert {
+    /// Where it is now.
+    var place: String { toPosition.map { "#\($0)" } ?? "\(Config.rankDepth)+" }
+    /// Follows the keyword's name.
+    var short: String {
+        guard let from = fromPosition else { return "entered the top \(Config.rankDepth)" }
+        return toPosition == nil ? "left the top \(Config.rankDepth)" : "moved \(isGood ? "up" : "down") from #\(from)"
+    }
+}
+
+private struct TimelineRow: View {
     let alert: RankAlert
-    var chevron = false
+    let day: String?
+    let last: Bool
+
     var body: some View {
         let color = alert.isGood ? Theme.positive : Theme.negative
-        HStack(spacing: 12) {
-            Image(systemName: alert.isGood ? "arrow.up" : "arrow.down").font(.body.weight(.bold)).foregroundStyle(color)
-                .frame(width: 36, height: 36).background(color.opacity(0.16), in: Circle())
-            VStack(alignment: .leading, spacing: 4) {
-                Text(alert.keyword.keyword).font(.body.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1)
-                Text(alert.message).font(.callout).foregroundStyle(Theme.ink)
-                Text("\(alert.keyword.domain) · \(alert.createdAt.formatted(date: .omitted, time: .shortened))").font(.subheadline).foregroundStyle(Theme.secondary).lineLimit(1)
+        HStack(alignment: .top, spacing: 9) {
+            Text(day ?? "").font(.caption).foregroundStyle(Theme.secondary).oneLine().frame(width: 56, alignment: .leading).padding(.top, 7)
+            Image(systemName: alert.isGood ? "arrow.up" : "arrow.down").font(.system(size: 12, weight: .bold)).foregroundStyle(color)
+                .frame(width: 28, height: 28).background(color.opacity(0.17), in: Circle())
+                .accessibilityLabel(alert.isGood ? "Up" : "Down")
+            VStack(alignment: .leading, spacing: 1) {
+                Text(alert.keyword.keyword).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(1)
+                Text("\(alert.createdAt.formatted(date: .omitted, time: .shortened)) · \(alert.fromPosition.map { "was #\($0)" } ?? "new")").quiet().monospacedDigit()
+                Text(alert.keyword.domain).quiet().lineLimit(1).truncationMode(.middle)
             }
             .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-            if chevron { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary) }
+            .padding(.top, 3).padding(.bottom, 12)
+            Spacer(minLength: 4)
+            Chip(alert.place).padding(.top, 3)
         }
-        .padding(16).frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+        .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 58, alignment: .topLeading)
+        // The line down to the next change.
+        .background(alignment: .topLeading) {
+            if !last { Rectangle().fill(Theme.empty).frame(width: 1).padding(.top, 32).padding(.bottom, 4).padding(.leading, 14 + 56 + 9 + 13.5) }
+        }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

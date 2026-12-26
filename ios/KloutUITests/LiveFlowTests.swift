@@ -84,7 +84,7 @@ final class LiveFlowTests: XCTestCase {
 
         expectation(for: NSPredicate(format: "label CONTAINS 'Working'"), evaluatedWith: app.buttons["fold-code"])
         waitForExpectations(timeout: 30) // The first visit is noticed without asking.
-        app.buttons["Close"].tap()
+        app.buttons["Cancel"].tap()
         XCTAssertTrue(app.buttons["metric-revenue"].waitForExistence(timeout: 20), "figures take the code's place")
         app.navigationBars.buttons.firstMatch.tap()
         let site = app.buttons["siteRow"].firstMatch

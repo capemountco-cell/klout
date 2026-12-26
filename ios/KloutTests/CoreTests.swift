@@ -321,4 +321,26 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(KeywordGroup.make(all).map(\.domain), ["a.com", "b.com", "c.com"])
         XCTAssertEqual(KeywordGroup.make(all, by: .climb).map(\.domain), ["c.com", "b.com", "a.com"])
     }
+
+    func testFoldedColumns() {
+        XCTAssertEqual(Columns.fold([1, 2, 3], into: 14), [1, 2, 3])
+        XCTAssertEqual(Columns.fold([1, 2, 3, 4, 5], into: 2), [3, 12], "the newest column is whole")
+        let quarter = Columns.fold(Array(repeating: 1, count: 90), into: 14)
+        XCTAssertLessThanOrEqual(quarter.count, 14)
+        XCTAssertEqual(quarter.reduce(0, +), 90, "nothing is lost")
+        XCTAssertEqual(Columns.fold([], into: 14), [])
+    }
+
+    func testDayGrid() {
+        // A Saturday.
+        let today = Period.date("2026-12-26")!
+        let g = DayGrid(days: [("2026-12-26", 40), ("2026-12-25", 10), ("2026-12-21", 20), ("2026-09-28", 5), ("2026-09-27", 900)], today: today)
+        XCTAssertEqual(g.levels.count, 13)
+        XCTAssertEqual(g.levels[12], [3, 0, 0, 0, 2, 4, nil], "Monday first, and Sunday hasn't come yet")
+        XCTAssertEqual(g.levels[0][0], 1, "the first Monday, 13 weeks back")
+        XCTAssertEqual(g.active, 4, "older days are left out")
+        XCTAssertEqual(g.best?.day, "2026-12-26")
+        XCTAssertEqual(DayGrid(days: [("2026-12-21", 3)], today: Period.date("2026-12-21")!).levels[12], [4, nil, nil, nil, nil, nil, nil])
+        XCTAssertEqual(DayGrid(days: [], today: today).active, 0)
+    }
 }

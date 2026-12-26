@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// People above the line, money below it, and everything about the picked day.
+/// The figures, the chart they fill, and the picked day's posts.
 /// Choosing a number changes only the half it belongs to.
-struct TrendCard: View {
+struct TrendCard<Metrics: View>: View {
     let overview: Overview
     let metric: Metric
     let mentions: [MentionDay]
+    @ViewBuilder let metrics: Metrics
     @State private var picked: Int?
 
     private var days: [String] { overview.points.map(\.day) }
@@ -16,34 +17,60 @@ struct TrendCard: View {
     }
 
     var body: some View {
-        if days.isEmpty {
-            Text("No data for this period yet.").font(.callout).foregroundStyle(Theme.secondary).panel()
-        } else {
-            VStack(alignment: .leading, spacing: 14) {
-                legend
-                DayColumns(up: overview.values(people, overview.points), before: overview.hasBefore ? overview.values(people, overview.before ?? []) : [],
-                           down: money.map { overview.values($0, overview.points) },
-                           upLabel: { people.format($0, currency: overview.currency, compact: true) },
-                           downLabel: { (money ?? .revenue).format($0, currency: overview.currency, compact: true) },
-                           days: days, markers: ChartDays.markers(mentions, in: days), index: index, pick: pick)
-                    .accessibilityElement()
-                    .accessibilityLabel(money.map { "\(people.label) and \($0.label.lowercased()) by day" } ?? "\(people.label) by day")
-                    .accessibilityValue("\(DayDetail.title(days[index])): \(value(people)) \(people.label.lowercased())" + (money.map { ", \(value($0)) \($0.label.lowercased())" } ?? ""))
-                    .accessibilityAdjustableAction { pick(index + ($0 == .increment ? 1 : -1), exact: true) }
-                    .accessibilityIdentifier("chart")
-                if overview.hasBefore {
-                    HStack(spacing: 8) {
-                        RoundedRectangle(cornerRadius: 3).fill(ColumnDrawing.ghost).frame(width: 10, height: 10)
-                        Text("Grey: the period before was ahead")
-                    }
-                    .font(.footnote).foregroundStyle(Theme.secondary)
-                }
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 0) {
+                metrics
                 Hairline()
-                DayDetail(overview: overview, index: index, shown: [people, money], posts: mentions.first { $0.day == days[index] }?.count ?? 0) { picked = $0 }
+                if days.isEmpty {
+                    Text("No data for this period yet.").quiet().cardRow()
+                } else {
+                    dayLine
+                    chart.padding(.horizontal, 14).padding(.bottom, 12)
+                }
             }
-            .panel(padding: 16)
-            .sensoryFeedback(.selection, trigger: picked)
+            .panel(padding: 0)
+            if !days.isEmpty, let posts = mentions.first(where: { $0.day == days[index] })?.count, posts > 0 {
+                PostsCard(day: days[index], isToday: index == days.count - 1, count: posts)
+            }
         }
+        .sensoryFeedback(.selection, trigger: picked)
+    }
+
+    private var chart: some View {
+        DayColumns(up: values(people), down: money.map(values), days: days, markers: ChartDays.markers(mentions, in: days), index: index, pick: pick)
+            .accessibilityElement()
+            .accessibilityLabel(money.map { "\(people.label) and \($0.label.lowercased()) by day" } ?? "\(people.label) by day")
+            .accessibilityValue("\(DayName.long(days[index])): \(value(people)) \(people.label.lowercased())" + (money.map { ", \(value($0)) \($0.label.lowercased())" } ?? ""))
+            .accessibilityAdjustableAction { pick(index + ($0 == .increment ? 1 : -1), exact: true) }
+            .accessibilityIdentifier("chart")
+    }
+
+    /// The picked day's numbers. They name the colours too, so there's no other legend.
+    private var dayLine: some View {
+        HStack(spacing: 14) {
+            figure(people)
+            if let money { figure(money) }
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                ArrowButton(icon: "chevron.left", label: "Previous day") { picked = index - 1 }.disabled(index == 0)
+                Text(index == days.count - 1 ? "Today" : Period.date(days[index])?.formatted(DayColumns.date) ?? "")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink).oneLine().frame(minWidth: 52)
+                    .accessibilityLabel(DayName.long(days[index]))
+                    .accessibilityIdentifier("pickedDay")
+                ArrowButton(icon: "chevron.right", label: "Next day") { picked = index + 1 }.disabled(index == days.count - 1)
+            }
+            .layoutPriority(1)
+        }
+        .padding(.leading, 14).padding(.trailing, 2).frame(minHeight: 48)
+    }
+
+    private func figure(_ m: Metric) -> some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2.5).fill(m.color).frame(width: 8, height: 8)
+            Text(value(m)).font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(Theme.ink).oneLine().contentTransition(.numericText())
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(value(m)) \(m.label.lowercased())")
     }
 
     /// `exact` while sliding; a tap prefers a day with posts close to the finger.
@@ -52,45 +79,23 @@ struct TrendCard: View {
         picked = exact ? i : ChartDays.snap(i, to: ChartDays.markers(mentions, in: days), in: days)
     }
 
-    private func value(_ m: Metric) -> String { m.format(Summary(point: overview.points[index]).value(m), currency: overview.currency) }
-
-    /// The picked day's numbers. They name the colours too, so there's no other legend.
-    private var legend: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 16) {
-                figure(people, .leading)
-                Spacer(minLength: 0)
-                if let money { figure(money, .trailing) }
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                figure(people, .leading)
-                if let money { figure(money, .leading) }
-            }
-        }
-    }
-
-    private func figure(_ m: Metric, _ side: HorizontalAlignment) -> some View {
-        VStack(alignment: side, spacing: 2) {
-            HStack(spacing: 7) {
-                RoundedRectangle(cornerRadius: 3).fill(m.color).frame(width: 10, height: 10)
-                Text(m.label).font(.subheadline).foregroundStyle(Theme.secondary)
-            }
-            Text(value(m)).font(.title.weight(.semibold)).tracking(-0.4).monospacedDigit().foregroundStyle(Theme.ink)
-                .contentTransition(.numericText())
-        }
-        .fixedSize()
-        .accessibilityElement(children: .combine)
-    }
+    private func values(_ m: Metric) -> [Double] { overview.points.map { Summary(point: $0).value(m) } }
+    private func value(_ m: Metric) -> String { m.format(Summary(point: overview.points[index]).value(m), currency: overview.currency, compact: true) }
 }
 
 extension Metric {
     var isMoney: Bool { self == .revenue || self == .rpv || self == .aov }
     var color: Color { isMoney ? Theme.money : Theme.people }
+    /// Where there's little room.
+    var short: String { self == .rpv ? "Per visitor" : label }
 }
 
-private extension Overview {
-    var hasBefore: Bool { (before?.count ?? 0) == points.count && previous.pageviews + previous.revenueMinor > 0 }
-    func values(_ m: Metric, _ p: [DailyPoint]) -> [Double] { p.map { Summary(point: $0).value(m) } }
+enum DayName {
+    static func long(_ day: String) -> String {
+        var s = Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide)
+        s.timeZone = Period.utc.timeZone
+        return Period.date(day)?.formatted(s) ?? day
+    }
 }
 
 struct Avatar: View {
@@ -100,89 +105,53 @@ struct Avatar: View {
     var body: some View {
         AsyncImage(url: url.flatMap(URL.init)) { $0.resizable().scaledToFill() } placeholder: {
             ZStack {
-                Color(rgb: 0x3A3A3E)
-                Text(letter).font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(.white)
+                Theme.empty
+                Text(letter).font(.system(size: size * 0.42, weight: .semibold)).foregroundStyle(Theme.ink)
             }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay(Circle().strokeBorder(.white.opacity(size < 40 ? 1 : 0.15), lineWidth: size < 40 ? 2 : 1))
+        .overlay(Circle().strokeBorder(size < 30 ? Theme.solid : Theme.controlEdge, lineWidth: size < 30 ? 1.5 : 1))
         .accessibilityHidden(true)
     }
 }
 
-/// The picked day in numbers, with its posts.
-private struct DayDetail: View {
-    let overview: Overview
-    let index: Int
-    /// Already above the chart.
-    let shown: [Metric?]
-    let posts: Int
-    let go: (Int) -> Void
+/// What people posted on the picked day.
+private struct PostsCard: View {
+    let day: String
+    let isToday: Bool
+    let count: Int
     @Environment(AppModel.self) private var model
     @State private var list: [Mention] = []
     @State private var error: String?
-
-    private var point: DailyPoint { overview.points[index] }
-    /// The same day of the period before.
-    private var then: String? {
-        guard overview.hasBefore, let before = overview.before, before.indices.contains(index), let m = shown.compactMap({ $0 }).first else { return nil }
-        return "Period before: \(m.format(Summary(point: before[index]).value(m), currency: overview.currency))"
-    }
     private struct Key: Equatable { let day: String; let count: Int }
 
     var body: some View {
-        let isToday = index == overview.points.count - 1
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                CircleButton(icon: "chevron.left", label: "Previous day") { go(index - 1) }.disabled(index == 0)
-                VStack(spacing: 2) {
-                    Text(Self.title(point.day)).font(.headline).foregroundStyle(Theme.ink).lineLimit(1).minimumScaleFactor(0.7)
-                    if let note = isToday ? "Today so far" : then { Text(note).font(.subheadline).monospacedDigit().foregroundStyle(Theme.secondary).lineLimit(1).minimumScaleFactor(0.7) }
-                }
-                .frame(maxWidth: .infinity)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("pickedDay")
-                CircleButton(icon: "chevron.right", label: "Next day") { go(index + 1) }.disabled(isToday)
-            }
-            VStack(spacing: 0) {
-                ForEach([Metric.visitors, .revenue, .rpv, .conversion].filter { !shown.contains($0) }) { m in
-                    HStack(spacing: 10) {
-                        Text(m.label).foregroundStyle(Theme.secondary)
-                        Spacer(minLength: 8)
-                        Text(m.format(Summary(point: point).value(m), currency: overview.currency)).fontWeight(.semibold).monospacedDigit().foregroundStyle(Theme.ink)
-                    }
-                    .font(.body).frame(minHeight: 36)
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            if posts > 0 {
-                Hairline()
-                Text(posts == 1 ? "1 post on X" : "\(Format.count(posts)) posts on X").font(.headline).foregroundStyle(Theme.ink)
-                if let error { Text(error).font(.callout).foregroundStyle(Theme.secondary) }
-                if list.isEmpty, error == nil { ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 72) }
-                VStack(spacing: 0) { ForEach(list.prefix(3)) { PostRow(post: $0, lines: 3) } }
+        VStack(alignment: .leading, spacing: 0) {
+            CardHeader(title: "Posts on X", count: count) {
                 if list.count > 3 {
-                    NavigationLink("See all posts") { PostsView(title: Self.title(point.day), posts: list) }.buttonStyle(PillButton(kind: .secondary))
+                    NavigationLink { PostsView(title: DayName.long(day), posts: list) } label: { HeaderLink("View all") }.buttonStyle(PressableCard())
+                } else {
+                    Text(isToday ? "Today" : Period.date(day)?.formatted(DayColumns.date) ?? "").quiet()
                 }
+            }
+            if let error { Text(error).quiet().cardRow() }
+            if list.isEmpty, error == nil { ProgressView().tint(.white).frame(maxWidth: .infinity, minHeight: 72) }
+            ForEach(list.prefix(3)) { p in
+                if p.id != list.first?.id { Hairline() }
+                PostRow(post: p, lines: 3)
             }
         }
-        .task(id: Key(day: point.day, count: posts)) {
+        .panel(padding: 0)
+        .task(id: Key(day: day, count: count)) {
             (list, error) = ([], nil)
-            guard posts > 0 else { return }
             // Sliding across days shouldn't ask the server for every one.
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
-            do { list = try await model.posts(day: point.day) } catch {
+            do { list = try await model.posts(day: day) } catch {
                 if !Task.isCancelled { self.error = AppModel.text(error) }
             }
         }
-    }
-
-    static func title(_ day: String) -> String {
-        var s = Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide)
-        s.timeZone = Period.utc.timeZone
-        return Period.date(day)?.formatted(s) ?? day
     }
 }
 
@@ -192,21 +161,20 @@ struct PostRow: View {
     var lines: Int?
     var body: some View {
         Link(destination: post.link) {
-            HStack(alignment: .top, spacing: 12) {
-                Avatar(url: post.avatar, letter: String(post.name.prefix(1)).uppercased(), size: 44)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text(post.name).fontWeight(.semibold).foregroundStyle(Theme.ink).layoutPriority(1)
-                        Text("@\(post.handle)").foregroundStyle(Theme.secondary)
+            HStack(alignment: .top, spacing: 11) {
+                Avatar(url: post.avatar, letter: String(post.name.prefix(1)).uppercased(), size: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Text(post.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
+                        Text(post.postedAt.formatted(.dateTime.hour().minute())).quiet().layoutPriority(1)
                     }
-                    .font(.callout).lineLimit(1)
-                    Text(post.body).font(.body).foregroundStyle(Theme.ink).lineLimit(lines).multilineTextAlignment(.leading)
-                    Text("\(post.postedAt.formatted(.dateTime.hour().minute())) · \(Format.count(post.views)) views · \(Format.count(post.likes)) likes")
-                        .font(.subheadline).monospacedDigit().foregroundStyle(Theme.secondary)
+                    .lineLimit(1)
+                    Text(post.body).font(.subheadline).foregroundStyle(Theme.ink.opacity(0.85)).lineLimit(lines).multilineTextAlignment(.leading)
+                    Text("\(Format.count(post.views)) views · \(Format.count(post.likes)) likes").quiet().monospacedDigit()
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.vertical, 12)
+            .padding(.horizontal, 14).padding(.vertical, 11)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableCard())
@@ -228,7 +196,7 @@ private struct PostsView: View {
                     if p.id != posts.last?.id { Hairline() }
                 }
             }
-            .padding(.horizontal, 18).panel(padding: 0).padding(Theme.gutter)
+            .panel(padding: 0).padding(Theme.gutter)
         }
         .detailPage(title)
     }
@@ -252,21 +220,28 @@ struct FollowSheet: View {
     }
 
     var body: some View {
-        FormSheet(title: "Follow a phrase on X", detail: "Your brand, your domain or your @handle. Klout searches every hour.",
-                  action: "Follow", enabled: (2...80).contains(trimmed.count) && site != nil, busy: busy, submit: save) {
-            GlassField(label: "Phrase", prompt: "xtube", text: $term, id: "phrase")
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                .submitLabel(.done)
-            if !ideas.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    Eyebrow("Suggestions")
-                    Chips(options: ideas.map { ($0, $0) }, selection: $term, scrolls: true)
+        FormSheet(title: "Follow on X", action: "Follow", enabled: (2...80).contains(trimmed.count) && site != nil, busy: busy, submit: save) {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    FieldRow(label: "Phrase", prompt: "xtube", text: $term, id: "phrase")
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .submitLabel(.done)
+                    if !ideas.isEmpty {
+                        FormRow(label: "") {
+                            HStack(spacing: 8) {
+                                ForEach(ideas, id: \.self) { idea in Button(idea) { term = idea }.buttonStyle(BoxButton(kind: .secondary)) }
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                    if model.sites.count > 1 {
+                        PickRow(label: "Website", options: model.sites.map { (UUID?.some($0.id), $0.name) }, selection: $siteID)
+                    }
                 }
+                .padding(.vertical, 6)
+                CardFooter { Text("Your brand, domain or @handle. Searched every hour.") }
             }
-            if model.sites.count > 1 {
-                PickRow(label: "Website", options: model.sites.map { (UUID?.some($0.id), $0.name) }, selection: $siteID)
-                    .padding(.horizontal, 20).panel(padding: 0)
-            }
+            .panel(padding: 0)
         }
         .onAppear { siteID = site?.id }
         .errorAlert($error)

@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// One of the three main screens: title and actions on top, the floating bar below.
+/// One of the three main screens: title and actions on top, the tabs below.
 struct Screen<Title: View, Actions: View, Content: View>: View {
+    let name: String
     let refresh: () async -> Void
     @ViewBuilder let title: Title
     @ViewBuilder let actions: Actions
@@ -9,8 +10,8 @@ struct Screen<Title: View, Actions: View, Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) { content }
-                .padding(.horizontal, Theme.gutter).padding(.top, 12).padding(.bottom, 24)
+            VStack(alignment: .leading, spacing: 10) { content }
+                .padding(.horizontal, Theme.gutter).padding(.top, 6).padding(.bottom, 16)
         }
         .scrollIndicators(.hidden)
         .refreshable { await refresh() }
@@ -18,23 +19,16 @@ struct Screen<Title: View, Actions: View, Content: View>: View {
             HStack(spacing: 10) {
                 title
                 Spacer(minLength: 8)
-                actions
+                HStack(spacing: 2) { actions }
             }
             .frame(minHeight: Theme.tap)
-            .padding(.horizontal, Theme.gutter).padding(.vertical, 8)
-            // Solid, with a short fade below, so nothing shows behind the title.
-            .background {
-                VStack(spacing: 0) {
-                    Color.black
-                    LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 14)
-                }
-                .padding(.bottom, -14)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-            }
+            .padding(.leading, 16).padding(.trailing, 7).padding(.vertical, 4)
+            .background(Theme.background)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { FloatingBar() }
+        .safeAreaInset(edge: .bottom, spacing: 0) { TabBar() }
         .background(Theme.background.ignoresSafeArea())
+        // The name the back button shows on the next page.
+        .navigationTitle(name)
         .toolbar(.hidden, for: .navigationBar, .tabBar)
     }
 }
@@ -45,7 +39,7 @@ enum AppTab: String, CaseIterable {
     var icon: String {
         switch self {
         case .sites: "globe"
-        case .rankings: "list.number"
+        case .rankings: "chart.bar.fill"
         case .activity: "bell.fill"
         }
     }
@@ -53,44 +47,40 @@ enum AppTab: String, CaseIterable {
     init(saved: String) { self = AppTab(rawValue: saved) ?? .sites }
 }
 
-struct FloatingBar: View {
+struct TabBar: View {
     @Environment(AppModel.self) private var model
     @AppStorage("tab") private var saved = AppTab.sites.rawValue
 
     var body: some View {
         let tab = AppTab(saved: saved)
-        HStack(spacing: 4) {
-            ForEach(AppTab.allCases, id: \.self) { t in
-                let on = tab == t
-                Button {
-                    // Tapping Sites from inside a site goes back to the list.
-                    if on, t == .sites { model.homeTaps += 1 }
-                    saved = t.rawValue
-                } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: t.icon).font(.system(size: 20, weight: .semibold)).frame(height: 24)
-                        Text(t.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+        VStack(spacing: 0) {
+            Hairline()
+            HStack(spacing: 0) {
+                ForEach(AppTab.allCases, id: \.self) { t in
+                    let on = tab == t
+                    Button {
+                        // Tapping the tab you're on goes back to its first page.
+                        if on { model.homeTaps[t.rawValue, default: 0] += 1 }
+                        saved = t.rawValue
+                    } label: {
+                        VStack(spacing: 2) {
+                            Image(systemName: t.icon).font(.system(size: 16, weight: .medium)).frame(width: 46, height: 27)
+                                .background(on ? Theme.picked : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            Text(t.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                        }
+                        .foregroundStyle(on ? Theme.ink : Theme.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .contentShape(Rectangle())
                     }
-                    .foregroundStyle(on ? Color.black : Color.white.opacity(0.8))
-                    .frame(maxWidth: .infinity, minHeight: 58)
-                    .background(on ? Color.white : .clear, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .contentShape(Rectangle())
+                    .buttonStyle(PressableCard())
+                    .accessibilityLabel(t.title)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                    .accessibilityIdentifier("tab-\(t.rawValue)")
                 }
-                .buttonStyle(PressableCard())
-                .accessibilityLabel(t.title)
-                .accessibilityAddTraits(on ? .isSelected : [])
-                .accessibilityIdentifier("tab-\(t.rawValue)")
             }
+            .padding(.horizontal, 12)
         }
-        .padding(6)
-        .background(Color(rgb: 0x1C1C1E), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
-        .padding(.horizontal, Theme.gutter).padding(.top, 8).padding(.bottom, 6)
-        // Hides what scrolls behind and below the bar.
-        .background(alignment: .bottom) {
-            LinearGradient(stops: [.init(color: .black.opacity(0), location: 0), .init(color: .black, location: 0.35)], startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea().allowsHitTesting(false)
-        }
+        .background(Color(rgb: 0x0E0F11).ignoresSafeArea())
         .sensoryFeedback(.selection, trigger: saved)
     }
 }
@@ -99,59 +89,74 @@ struct FloatingBar: View {
 enum Route: Hashable { case site(UUID), keyword(UUID) }
 
 extension View {
-    /// A page opened from a main screen: native back button, no floating bar.
+    /// A page opened from a main screen: native back button, tabs still there.
     func detailPage(_ title: String) -> some View {
         scrollIndicators(.hidden)
+            .safeAreaInset(edge: .bottom, spacing: 0) { TabBar() }
             .background(Theme.background.ignoresSafeArea())
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible, for: .navigationBar)
             .toolbar(.hidden, for: .tabBar)
-            .toolbarBackground(.black.opacity(0.8), for: .navigationBar)
+            .toolbarBackground(Theme.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .tint(.white)
     }
 }
 
-/// A form in a sheet. Close stays at the top and its one action above the keyboard, however long it is.
+/// The top line of a sheet: leave on the left, its one action on the right.
+struct SheetBar<Action: View>: View {
+    let title: String
+    var leave = "Cancel"
+    var busy = false
+    @ViewBuilder let action: Action
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            Text(title).font(.callout.weight(.semibold)).foregroundStyle(Theme.ink).oneLine().padding(.horizontal, 96).accessibilityAddTraits(.isHeader)
+            HStack {
+                Button(leave) { dismiss() }.buttonStyle(BoxButton(kind: .secondary)).disabled(busy)
+                Spacer(minLength: 0)
+                action
+            }
+        }
+        .padding(.horizontal, Theme.gutter).padding(.top, 12).padding(.bottom, 6)
+        .background(Theme.sheet)
+    }
+}
+
+/// A form in a sheet. Its action stays in sight at the top, however long it is.
 struct FormSheet<Content: View>: View {
     let title: String
-    var detail: String?
+    var leave = "Cancel"
     let action: String
     let enabled: Bool
     let busy: Bool
     let submit: () -> Void
     @ViewBuilder let content: Content
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                if let detail { Text(detail).font(.callout).foregroundStyle(Theme.secondary) }
-                content
-            }
-            .padding(.horizontal, Theme.gutter).padding(.top, 4).padding(.bottom, Theme.gutter)
+            VStack(alignment: .leading, spacing: 10) { content }
+                .padding(.horizontal, Theme.gutter).padding(.top, 6).padding(.bottom, 24)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            HStack {
-                Headline(title)
-                Spacer(minLength: 12)
-                CircleButton(icon: "xmark", label: "Close") { dismiss() }.disabled(busy)
+            SheetBar(title: title, leave: leave, busy: busy) {
+                Button(action: submit) {
+                    ZStack {
+                        Text(action).opacity(busy ? 0 : 1)
+                        if busy { ProgressView().tint(.black) }
+                    }
+                }
+                .buttonStyle(BoxButton())
+                .disabled(busy || !enabled)
+                .accessibilityIdentifier("submit")
             }
-            .padding(.horizontal, Theme.gutter).padding(.top, 28).padding(.bottom, 8)
-            .background(Theme.sheet)
         }
         .scrollDismissesKeyboard(.interactively)
-        .bottomAction {
-            Button(action: submit) {
-                if busy { ProgressView().tint(.black) } else { Text(action) }
-            }
-            .buttonStyle(PillButton())
-            .disabled(busy || !enabled)
-            .accessibilityIdentifier("submit")
-        }
         .background(Theme.sheet)
         .interactiveDismissDisabled(busy)
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(28)
+        .presentationCornerRadius(18)
     }
 }

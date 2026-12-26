@@ -12,7 +12,7 @@ struct RootView: View {
             switch model.phase {
             case .loading:
                 VStack(spacing: 28) {
-                    Image("Logo").resizable().scaledToFit().frame(width: 190).accessibilityLabel("Klout")
+                    Image("Logo").resizable().scaledToFit().frame(width: 140).accessibilityLabel("Klout")
                     ProgressView().controlSize(.large).tint(.white)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.background.ignoresSafeArea())
@@ -48,12 +48,12 @@ private struct WelcomeView: View {
     var body: some View {
         VStack(spacing: 0) {
             Spacer()
-            Image("Logo").resizable().scaledToFit().frame(height: 52).accessibilityLabel("Klout").padding(.bottom, 28)
+            Image("Logo").resizable().scaledToFit().frame(height: 40).accessibilityLabel("Klout").padding(.bottom, 20)
             Headline("See who visits and who buys")
             Text("Paste one line of code into your site.\nNo account needed.")
-                .font(.body).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).padding(.top, 8)
+                .font(.subheadline).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).padding(.top, 8)
             Spacer()
-            Button("Add your website", action: add).buttonStyle(PillButton())
+            Button("Add your website", action: add).buttonStyle(BoxButton(wide: true))
         }
         .padding(.horizontal, 24).padding(.vertical, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -70,12 +70,12 @@ private struct FailedView: View {
         VStack(alignment: .leading, spacing: 14) {
             Spacer()
             Headline("Klout can't load your data")
-            Text(message).font(.body).foregroundStyle(Theme.secondary).padding(.bottom, 18)
+            Text(message).font(.subheadline).foregroundStyle(Theme.secondary).padding(.bottom, 18)
             Button(busy ? "Trying…" : "Try again") {
                 busy = true
                 Task { await model.loadSites(); busy = false }
             }
-            .buttonStyle(PillButton()).disabled(busy)
+            .buttonStyle(BoxButton(wide: true)).disabled(busy)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

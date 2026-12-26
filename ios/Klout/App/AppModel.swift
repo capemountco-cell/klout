@@ -19,8 +19,8 @@ final class AppModel {
 
     /// Set after adding a site, so the Sites tab opens it.
     var openSite: UUID?
-    /// Goes up each time Sites is tapped while it's already showing.
-    var homeTaps = 0
+    /// Goes up each time a tab is tapped while it's already showing.
+    var homeTaps: [String: Int] = [:]
 
     private(set) var overview: Overview?
     private(set) var overviewError: String?

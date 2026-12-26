@@ -3,7 +3,6 @@ import SwiftUI
 /// Every site on one screen: what just changed, the totals, then each site.
 struct SitesView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var path: [Route] = []
     @State private var sheet: Sheet?
     /// The figures for every site together. Kept apart from the model's, which
@@ -15,11 +14,12 @@ struct SitesView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            Screen(refresh: { await model.loadSites(); await model.loadOverview(); await model.loadRankings() }) {
-                Headline("Your sites")
+            Screen(name: "Sites", refresh: { await model.loadSites(); await model.loadOverview(); await model.loadRankings() }) {
+                Headline("Sites")
+                if model.siteID == nil, let online = model.online, online > 0 { LivePill(text: "\(Format.count(online)) online") }
             } actions: {
-                CircleButton(icon: "gearshape", label: "Settings") { sheet = .settings }
-                CircleButton(icon: "plus", label: "Add website") { sheet = .add }
+                IconButton(icon: "slider.horizontal.3", label: "Settings") { sheet = .settings }
+                IconButton(icon: "plus", label: "Add website") { sheet = .add }
             } content: { content }
             .navigationDestination(for: Route.self) { route in
                 switch route {
@@ -55,7 +55,7 @@ struct SitesView: View {
             .onChange(of: model.sites.map(\.id)) { _, ids in
                 if case .site(let id)? = path.first, !ids.contains(id) { path = [] }
             }
-            .onChange(of: model.homeTaps) { _, _ in path = [] }
+            .onChange(of: model.homeTaps[AppTab.sites.rawValue]) { _, _ in path = [] }
             // A site that was just added opens on the code to paste.
             .onChange(of: model.openSite, initial: true) { _, id in
                 guard let id else { return }
@@ -66,37 +66,34 @@ struct SitesView: View {
     }
 
     @ViewBuilder private var content: some View {
-        @Bindable var model = model
-        if let a = model.alerts.first, a.createdAt.timeIntervalSinceNow > -48 * 3600 {
-            AlertLink(alert: a) { AlertRow(alert: a, chevron: true).panel(padding: 0) }.accessibilityIdentifier("latest")
-        }
         if let error = model.overviewError { Notice(icon: "wifi.exclamationmark", text: error) }
-        let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
-        row {
-            figure("Visitors", all.map { Format.count($0.current.visitors) }, all.flatMap { $0.current.change(.visitors, from: $0.previous) })
-            figure("Revenue", all.map { Format.money(minor: Double($0.current.revenueMinor), currency: $0.currency, compact: true) }, all.flatMap { $0.current.change(.revenue, from: $0.previous) })
-            figure("Online now", model.siteID == nil ? model.online.map(Format.count) : nil, nil)
-        }
-        .panel(padding: 16)
-        HStack {
-            SectionTitle("Last \(model.period.rawValue) days")
-            Spacer(minLength: 8)
-            Menu {
-                Picker("Period", selection: $model.period) { ForEach(Period.allCases, id: \.self) { Text("Last \($0.rawValue) days").tag($0) } }
-            } label: {
-                HStack(spacing: 6) { Text("Change"); Image(systemName: "chevron.down").font(.footnote.weight(.semibold)) }
-                    .font(.body).foregroundStyle(Theme.ink).frame(minWidth: 44, minHeight: Theme.tap).contentShape(Rectangle())
+        VStack(spacing: 0) {
+            CardHeader(title: "All sites") { PeriodMenu() }
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .top, spacing: 10) {
+                    figure("Visitors", all.map { Format.count($0.current.visitors) }, all.flatMap { $0.current.change(.visitors, from: $0.previous) })
+                    figure("Revenue", all.map { Format.money(minor: Double($0.current.revenueMinor), currency: $0.currency, compact: true) }, all.flatMap { $0.current.change(.revenue, from: $0.previous) })
+                }
+                Sparkline(values: Columns.fold(all?.points.map { Double($0.visitors) } ?? [], into: 45)).frame(height: 60).accessibilityHidden(true)
             }
-            .accessibilityLabel("Change period")
+            .padding(14)
+            if let all, all.mixedCurrency { CardFooter { Text("Revenue covers only your \(all.currency) sites.") } }
         }
-        .padding(.vertical, -8)
-        ForEach(model.sites) { s in
-            NavigationLink(value: Route.site(s.id)) { SiteCard(site: s, figures: figures(s)) }
-                .buttonStyle(PressableCard()).accessibilityIdentifier("siteRow")
+        .panel(padding: 0)
+        if let a = model.alerts.first, a.createdAt.timeIntervalSinceNow > -48 * 3600 {
+            AlertLink(alert: a) { LatestChange(alert: a) }.accessibilityIdentifier("latest").panel(padding: 0)
         }
-        if let all, all.mixedCurrency {
-            Text("Total revenue covers only your \(all.currency) sites.").font(.subheadline).foregroundStyle(Theme.secondary)
+        VStack(spacing: 0) {
+            CardHeader(title: "Websites", count: model.sites.count) { Text("Visitors").quiet() }
+            VStack(spacing: 0) {
+                ForEach(model.sites) { s in
+                    NavigationLink(value: Route.site(s.id)) { SiteRow(site: s, figures: figures(s)) }
+                        .buttonStyle(RowStyle()).accessibilityIdentifier("siteRow")
+                }
+            }
+            .padding(.vertical, 4)
         }
+        .panel(padding: 0)
     }
 
     private func figures(_ s: Site) -> SiteFigures? {
@@ -106,29 +103,31 @@ struct SitesView: View {
     }
 
     private func figure(_ label: String, _ value: String?, _ change: Double?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.subheadline).foregroundStyle(Theme.secondary)
-            Text(value ?? "–").font(.title3.weight(.semibold)).foregroundStyle(Theme.ink)
-            if let change {
-                Text(Format.change(change)).font(.subheadline.weight(.semibold)).foregroundStyle(change > 0 ? Theme.positive : change < 0 ? Theme.negative : Theme.secondary)
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label).quiet()
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(value ?? "–").font(.title2.weight(.medium)).tracking(-0.3).monospacedDigit().foregroundStyle(Theme.ink).oneLine().layoutPriority(1)
+                Delta(change: change).oneLine()
             }
         }
-        .monospacedDigit().oneLine()
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// When the last visit was, in the fewest words.
-struct SiteStatus: View {
-    let site: Site
+/// The newest ranking change, on one line.
+private struct LatestChange: View {
+    let alert: RankAlert
     var body: some View {
-        let ago = site.lastEventAt.map { Date().timeIntervalSince($0) }
-        HStack(spacing: 7) {
-            Circle().fill(ago.map { $0 < 300 } == true ? Theme.positive : Color.white.opacity(0.35)).frame(width: 8, height: 8)
-            Text(ago.map { $0 < 300 ? "Online now" : "Last visit \(site.lastEventAt!.formatted(.relative(presentation: .named)))" } ?? "Waiting for the first visit")
-                .font(.subheadline).foregroundStyle(Theme.secondary).oneLine()
+        HStack(spacing: 10) {
+            Tile(icon: alert.isGood ? "arrow.up" : "arrow.down", color: alert.isGood ? Theme.positive : Theme.negative)
+            Text("\(Text(alert.keyword.keyword).fontWeight(.medium).foregroundStyle(Theme.ink)) \(alert.short)")
+                .font(.subheadline).foregroundStyle(Theme.secondary).lineLimit(1)
+            Spacer(minLength: 4)
+            Chip(alert.place)
         }
+        .cardRow(minHeight: 48)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -155,42 +154,32 @@ struct SitePage: View {
                     case .live: LiveSection()
                     }
                 }
-                .padding(.horizontal, Theme.gutter).padding(.top, 12).padding(.bottom, 24)
+                .padding(.horizontal, Theme.gutter).padding(.top, 4).padding(.bottom, 16)
             }
         }
         .id(part)
         .refreshable { await model.loadSites(); await model.loadOverview(); await model.loadRankings() }
         .safeAreaInset(edge: .top, spacing: 0) {
-            HStack(spacing: 4) {
-                ForEach(Part.allCases, id: \.self) { p in
-                    let on = p == part
-                    Button { part = p } label: {
-                        HStack(spacing: 6) {
-                            if p == .live, let online {
-                                Circle().fill(Theme.positive).frame(width: 8, height: 8)
-                                Text("\(Format.count(online)) live")
-                            } else { Text(p.title) }
-                        }
-                        .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(on ? Color.black : Color.white.opacity(0.8)).oneLine()
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(on ? Color.white : .clear, in: Capsule())
-                        .contentShape(Capsule())
-                    }
-                    .buttonStyle(PressableCard())
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                    .accessibilityIdentifier("part-\(p.rawValue)")
-                }
+            HStack(spacing: 8) {
+                Segments(options: Part.allCases.map { .init(value: $0, label: $0.title, id: "part-\($0.rawValue)") }, selection: $part)
+                Spacer(minLength: 0)
+                if part == .traffic, site?.lastEventAt != nil { PeriodMenu() }
             }
-            .padding(4).background(Color(rgb: 0x1C1C1E), in: Capsule())
-            .sensoryFeedback(.selection, trigger: part)
-            .padding(.horizontal, Theme.gutter).padding(.vertical, 8)
-            .background(Color.black)
+            .padding(.leading, Theme.gutter).padding(.trailing, 16)
+            .background(Theme.background)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { FloatingBar() }
         .detailPage(site?.name ?? "Website")
         .toolbar {
-            if let site {
-                Button("Edit") { editing = site }.font(.body.weight(.semibold)).frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("editSite")
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 8) {
+                    Text(site?.name ?? "Website").font(.callout.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
+                    if let online { LivePill(text: "\(Format.count(online)) live") }
+                }
+            }
+            ToolbarItem(placement: .primaryAction) {
+                if let site {
+                    Button("Edit") { editing = site }.font(.callout.weight(.medium)).frame(minWidth: 44, minHeight: 44).accessibilityIdentifier("editSite")
+                }
             }
         }
         // Leave once the sheet is down, if the site was deleted in it.
@@ -210,21 +199,26 @@ struct InstallSteps: View {
     let site: Site
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 10) {
             if let key = site.trackingKey {
-                Headline("Paste this into your site")
-                Text("It goes inside the <head> of every page. You can find it again under Edit.").font(.body).foregroundStyle(Theme.secondary)
-                CodeBlock(text: Snippet.html(key: key), primary: true)
-                SendCode(site: site, key: key)
+                VStack(alignment: .leading, spacing: 0) {
+                    CardHeader(title: "Paste this into your site")
+                    VStack(alignment: .leading, spacing: 10) {
+                        CodeBlock(text: Snippet.html(key: key), primary: true) { SendCode(site: site, key: key) }
+                    }
+                    .padding(14)
+                    CardFooter { Text("Goes inside the <head> of every page. It's also under Edit.") }
+                }
+                .panel(padding: 0)
             }
-            HStack(spacing: 14) {
-                ProgressView().tint(.white)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Waiting for your first visit").font(.body.weight(.semibold)).foregroundStyle(Theme.ink)
-                    Text("Open \(site.domain ?? "your site") once the code is in.").font(.callout).foregroundStyle(Theme.secondary)
+            HStack(spacing: 12) {
+                ProgressView().tint(.white).frame(width: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Waiting for your first visit").font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
+                    Text("Open \(site.domain ?? "your site") once the code is in.").quiet()
                 }
             }
-            .panel(padding: 16).accessibilityElement(children: .combine)
+            .panel().accessibilityElement(children: .combine)
         }
     }
 }
@@ -234,7 +228,7 @@ private struct SendCode: View {
     let key: String
     var body: some View {
         ShareLink(item: "Please add this inside the <head> of every page on \(site.domain ?? site.name):\n\n\(Snippet.html(key: key))") { Text("Send to my developer") }
-            .buttonStyle(PillButton(kind: .secondary))
+            .buttonStyle(BoxButton(kind: .secondary))
     }
 }
 
@@ -271,12 +265,7 @@ struct EditSiteSheet: View {
     private var changed: Bool { host != site.domain || title != site.name || currency != site.currency }
 
     var body: some View {
-        FormSheet(title: "Edit website", detail: "Visits count from this domain and its subdomains.",
-                  action: "Save changes", enabled: host != nil && changed, busy: busy, submit: save) {
-            GlassField(label: "Domain", prompt: "xtube.fit", text: $domain, id: "domain")
-                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.done)
-            VStack(alignment: .leading, spacing: 12) { content(site) }
-        }
+        FormSheet(title: "Edit website", action: "Save", enabled: host != nil && changed, busy: busy, submit: save) { content(site) }
         .task { await loadGoals() }
         .task { await model.loadTerms() }
         .sheet(item: $sheet) { which in
@@ -317,65 +306,78 @@ struct EditSiteSheet: View {
     }
 
     @ViewBuilder private func content(_ s: Site) -> some View {
-        Fold(title: "Name and currency", detail: "\(title.isEmpty ? s.name : title), \(currency)", id: "moreOptions") {
-            GlassField(label: "Name", prompt: "Shown in the app", text: $name, id: "siteName")
-            PickRow(label: "Currency", options: AddSiteSheet.currencies, selection: $currency)
-        }
-        if let key = s.trackingKey {
-            Fold(title: "Your code", detail: s.lastEventAt.map { "Working, last visit \($0.formatted(.relative(presentation: .named)))" } ?? "Waiting for the first visit", id: "fold-code") {
-                Text("It goes inside the <head> of every page.").font(.callout).foregroundStyle(Theme.secondary)
-                CodeBlock(text: Snippet.html(key: key))
-                SendCode(site: s, key: key)
+        SiteFields(domain: $domain, name: $name, currency: $currency)
+        VStack(spacing: 0) {
+            CardHeader(title: "Tracking")
+            VStack(spacing: 0) {
+                if let key = s.trackingKey { code(s, key) }
+                goalRows
+                posts
+                sales(s)
             }
+            .padding(.vertical, 4)
+            CardFooter { Text(s.lastEventAt.map { "Last visit \($0.formatted(.relative(presentation: .named)))" } ?? "Waiting for the first visit") }
         }
+        .panel(padding: 0)
 
-        let terms = model.terms.filter { $0.siteId == id }
-        Fold(title: "Goals", detail: goals.isEmpty ? "Count visits to a page like /thank-you" : goals.map(\.name).joined(separator: ", "), id: "fold-goals") {
+        Button(role: .destructive) { confirming = .delete } label: { Label("Delete website", systemImage: "trash") }
+            .buttonStyle(BoxButton(kind: .danger))
+            .confirmationDialog("Delete \(s.name)?", isPresented: isConfirming(.delete), titleVisibility: .visible) {
+                Button("Delete website", role: .destructive) { delete() }
+            } message: { Text("Its visits, sales, goals and keywords are deleted for good.") }
+    }
+
+    private func code(_ s: Site, _ key: String) -> some View {
+        Fold(icon: "chevron.left.forwardslash.chevron.right", color: s.lastEventAt == nil ? Theme.warning : Theme.positive, title: "Your code", id: "fold-code") {
+            Chip(s.lastEventAt == nil ? "Waiting" : "Working", color: s.lastEventAt == nil ? Theme.warning : Theme.positive)
+        } content: {
+            Text("It goes inside the <head> of every page.").quiet()
+            CodeBlock(text: Snippet.html(key: key)) { SendCode(site: s, key: key) }
+        }
+    }
+
+    private var goalRows: some View {
+        Fold(icon: "flag.fill", color: Theme.people, title: "Goals", id: "fold-goals") {
+            Text(goals.isEmpty ? "None yet" : goals.map(\.name).joined(separator: ", ")).quiet().lineLimit(1)
+        } content: {
+            if goals.isEmpty { Text("Count visits to a page like /thank-you, or your own events.").quiet() }
             ForEach(goals) { g in
-                Hairline()
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(g.name).font(.body.weight(.medium)).foregroundStyle(Theme.ink)
-                        if let r = g.rules.first {
-                            Text("\(r.matchType == "event" ? "Event" : "Page") \(r.op.replacingOccurrences(of: "_", with: " ")) \(r.value)")
-                                .font(.callout).foregroundStyle(Theme.secondary)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    CircleButton(icon: "trash", label: "Delete goal \(g.name)", tint: Theme.negative) {
-                        Task { do { try await Backend.shared.delete("klout_goals", id: g.id); await loadGoals() } catch { self.error = AppModel.text(error) } }
-                    }
+                entry(g.name, g.rules.first.map { "\($0.matchType == "event" ? "Event" : "Page") \($0.op.replacingOccurrences(of: "_", with: " ")) \($0.value)" } ?? "", remove: "Delete goal \(g.name)") {
+                    try await Backend.shared.delete("klout_goals", id: g.id)
+                    await loadGoals()
                 }
             }
-            Button { sheet = .goal } label: { Label("Add a goal", systemImage: "plus") }.buttonStyle(PillButton(kind: .secondary)).padding(.top, 4)
+            Button { sheet = .goal } label: { Label("Add a goal", systemImage: "plus") }.buttonStyle(BoxButton(kind: .secondary))
         }
-        Fold(title: "Posts on X", detail: terms.isEmpty ? "See who's posting about you" : "Following " + terms.map(\.term).joined(separator: ", "), id: "fold-posts") {
+    }
+
+    private var posts: some View {
+        let terms = model.terms.filter { $0.siteId == id }
+        return Fold(icon: "bubble.left.fill", title: "Posts on X", id: "fold-posts") {
+            Text(terms.isEmpty ? "Not following" : terms.map(\.term).joined(separator: ", ")).quiet().lineLimit(1)
+        } content: {
+            if terms.isEmpty { Text("See who's posting about you, on your chart.").quiet() }
             ForEach(terms) { t in
-                Hairline()
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(t.term).font(.body.weight(.medium)).foregroundStyle(Theme.ink)
-                        Text(model.searching.contains(t.id) ? "Searching…" : t.lastError.map { "Couldn't search: \($0)" }
-                             ?? t.lastCheckedAt.map { "Searched \($0.formatted(.relative(presentation: .named)))" } ?? "Not searched yet")
-                            .font(.callout).foregroundStyle(Theme.secondary)
-                    }
-                    Spacer(minLength: 0)
-                    CircleButton(icon: "trash", label: "Stop following \(t.term)", tint: Theme.negative) {
-                        Task { do { try await model.unfollow(t.id) } catch { self.error = AppModel.text(error) } }
-                    }
+                entry(t.term, model.searching.contains(t.id) ? "Searching…" : t.lastError.map { "Couldn't search: \($0)" }
+                      ?? t.lastCheckedAt.map { "Searched \($0.formatted(.relative(presentation: .named)))" } ?? "Not searched yet", remove: "Stop following \(t.term)") {
+                    try await model.unfollow(t.id)
                 }
             }
-            Button { sheet = .follow } label: { Label("Follow a phrase", systemImage: "plus") }.buttonStyle(PillButton(kind: .secondary)).padding(.top, 4)
+            Button { sheet = .follow } label: { Label("Follow a phrase", systemImage: "plus") }.buttonStyle(BoxButton(kind: .secondary))
         }
-        Fold(title: "Sales", detail: "Connect your checkout", id: "fold-sales") {
-            Text("Send each sale from your server or checkout webhook. Amounts are in the smallest unit, so 4900 is \(Format.money(minor: 4900, currency: s.currency)).")
-                .font(.callout).foregroundStyle(Theme.secondary)
+    }
+
+    private func sales(_ s: Site) -> some View {
+        Fold(icon: "creditcard.fill", color: Theme.money, title: "Sales", id: "fold-sales") {
+            Text("Connect checkout").quiet().lineLimit(1)
+        } content: {
+            Text("Send each sale from your server or checkout webhook. Amounts are in the smallest unit, so 4900 is \(Format.money(minor: 4900, currency: s.currency)).").quiet()
             if let key = s.trackingKey { CodeBlock(text: Snippet.purchase(key: key, currency: s.currency)) }
             if let secret {
-                Text("Your secret. Copy it now, it won't be shown again.").font(.body.weight(.semibold)).foregroundStyle(Theme.ink).padding(.top, 4)
+                Text("Your secret. Copy it now, it won't be shown again.").font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
                 CodeBlock(text: secret, primary: true)
             } else {
-                Button("Create a new secret") { confirming = .secret }.buttonStyle(PillButton(kind: .secondary))
+                Button("Create a new secret") { confirming = .secret }.buttonStyle(BoxButton(kind: .secondary))
             }
         }
         .confirmationDialog("Create a new secret?", isPresented: isConfirming(.secret), titleVisibility: .visible) {
@@ -383,12 +385,19 @@ struct EditSiteSheet: View {
                 Task { do { secret = try await Backend.shared.newRevenueSecret(site: id) } catch { self.error = AppModel.text(error) } }
             }
         } message: { Text("Any secret you made earlier stops working.") }
+    }
 
-        Button("Delete website", role: .destructive) { confirming = .delete }
-            .buttonStyle(PillButton(kind: .danger)).padding(.top, 8)
-            .confirmationDialog("Delete \(s.name)?", isPresented: isConfirming(.delete), titleVisibility: .visible) {
-                Button("Delete website", role: .destructive) { delete() }
-            } message: { Text("Its visits, sales, goals and keywords are deleted for good.") }
+    private func entry(_ name: String, _ detail: String, remove: String, action: @escaping () async throws -> Void) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
+                Text(detail).quiet()
+            }
+            Spacer(minLength: 0)
+            IconButton(icon: "trash", label: remove, tint: Theme.negative) {
+                Task { do { try await action() } catch { self.error = AppModel.text(error) } }
+            }
+        }
     }
 
     private func isConfirming(_ c: Confirm) -> Binding<Bool> {
@@ -396,25 +405,59 @@ struct EditSiteSheet: View {
     }
 }
 
-struct CodeBlock: View {
+/// A site's address, name and currency.
+private struct SiteFields: View {
+    @Binding var domain: String
+    @Binding var name: String
+    @Binding var currency: String
+
+    static let currencies: [(value: String, label: String)] = Locale.commonISOCurrencyCodes
+        .map { ($0, "\($0)  \(Locale.current.localizedString(forCurrencyCode: $0) ?? "")") }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                FieldRow(label: "Domain", prompt: "xtube.fit", text: $domain, id: "domain")
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.done)
+                FieldRow(label: "Name", prompt: "Shown in the app", text: $name, id: "siteName")
+                PickRow(label: "Currency", options: Self.currencies, selection: $currency)
+            }
+            .padding(.vertical, 6)
+            CardFooter { Text("Visits count from this domain and its subdomains.") }
+        }
+        .panel(padding: 0)
+    }
+}
+
+struct CodeBlock<Extra: View>: View {
     let text: String
     var primary = false
+    /// Beside the copy button.
+    @ViewBuilder let extra: Extra
     @State private var copied = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(text).font(.subheadline.monospaced()).foregroundStyle(Theme.ink).textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-                .background(Color.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1))
-            Button {
-                UIPasteboard.general.string = text
-                copied = true
-                Task { try? await Task.sleep(for: .seconds(2)); copied = false }
-            } label: { Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") }
-                .buttonStyle(PillButton(kind: primary ? .primary : .secondary))
-                .sensoryFeedback(.success, trigger: copied) { _, now in now }
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(text).font(.footnote.monospaced()).foregroundStyle(Theme.ink).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                .background(Theme.well, in: shape)
+                .overlay(shape.strokeBorder(Theme.edge, lineWidth: 1).allowsHitTesting(false))
+            HStack(spacing: 8) {
+                Button {
+                    UIPasteboard.general.string = text
+                    copied = true
+                    Task { try? await Task.sleep(for: .seconds(2)); copied = false }
+                } label: { Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") }
+                    .buttonStyle(BoxButton(kind: primary ? .primary : .secondary))
+                    .sensoryFeedback(.success, trigger: copied) { _, now in now }
+                extra
+            }
         }
     }
+}
+
+extension CodeBlock where Extra == EmptyView {
+    init(text: String, primary: Bool = false) { self.init(text: text, primary: primary) { EmptyView() } }
 }
 
 struct AddSiteSheet: View {
@@ -427,20 +470,12 @@ struct AddSiteSheet: View {
     @State private var busy = false
     @State private var error: String?
 
-    static let currencies: [(value: String, label: String)] = Locale.commonISOCurrencyCodes
-        .map { ($0, "\($0)  \(Locale.current.localizedString(forCurrencyCode: $0) ?? "")") }
     private var host: String? { Host.normalize(domain) }
 
     var body: some View {
-        FormSheet(title: "Add a website", detail: "Next, you get one line of code to paste into your site.",
-                  action: "Continue", enabled: host != nil, busy: busy, submit: save) {
-            GlassField(label: "Domain", prompt: "xtube.fit", text: $domain, id: "domain")
-                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                .submitLabel(.done).onSubmit { save() }
-            Fold(title: "More options", detail: "Name and currency", id: "moreOptions") {
-                GlassField(label: "Name", prompt: "Shown in the app", text: $name, id: "siteName")
-                PickRow(label: "Currency", options: Self.currencies, selection: $currency)
-            }
+        FormSheet(title: "Add a website", action: "Add", enabled: host != nil, busy: busy, submit: save) {
+            SiteFields(domain: $domain, name: $name, currency: $currency).onSubmit { save() }
+            Text("Next, you get one line of code to paste into your site.").quiet().padding(.horizontal, 14)
         }
         .errorAlert($error)
     }
@@ -478,18 +513,16 @@ private struct AddGoalSheet: View {
     }
 
     var body: some View {
-        FormSheet(title: "Add a goal", action: "Add goal", enabled: !target.isEmpty && !title.isEmpty, busy: busy, submit: save) {
-            GlassField(label: "Goal name", prompt: "Signed up", text: $name)
-            VStack(alignment: .leading, spacing: 10) {
-                Eyebrow("Count")
-                Chips(options: [("path", "Page visits"), ("event", "Custom events")], selection: $type)
+        FormSheet(title: "Add a goal", action: "Add", enabled: !target.isEmpty && !title.isEmpty, busy: busy, submit: save) {
+            VStack(spacing: 0) {
+                FieldRow(label: "Goal name", prompt: "Signed up", text: $name)
+                PickRow(label: "Count", options: [("path", "Page visits"), ("event", "Custom events")], selection: $type)
+                PickRow(label: type == "path" ? "When page" : "When event", options: [("equals", "Equals"), ("starts_with", "Starts with"), ("contains", "Contains")], selection: $op)
+                FieldRow(label: type == "path" ? "Address" : "Event name", prompt: type == "path" ? "/thank-you" : "signup", text: $value)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
             }
-            VStack(alignment: .leading, spacing: 10) {
-                Eyebrow(type == "path" ? "When the page" : "When the event")
-                Chips(options: [("equals", "Equals"), ("starts_with", "Starts with"), ("contains", "Contains")], selection: $op)
-            }
-            GlassField(label: type == "path" ? "Page address" : "Event name", prompt: type == "path" ? "/thank-you" : "signup", text: $value)
-                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            .padding(.vertical, 6)
+            .panel(padding: 0)
         }
         .errorAlert($error)
     }

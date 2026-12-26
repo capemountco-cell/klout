@@ -13,7 +13,7 @@ struct KloutApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
-                .tint(Theme.accent)
+                .tint(Theme.people)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { RankNotifier.schedule() }

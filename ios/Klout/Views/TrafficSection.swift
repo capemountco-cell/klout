@@ -3,19 +3,17 @@ import SwiftUI
 /// Visitors, sales and where they come from, for the site that's open.
 struct TrafficSection: View {
     @Environment(AppModel.self) private var model
-    @AppStorage("metric") private var metricID = Metric.revenue.rawValue
+    @AppStorage("metric") private var metricID = Metric.visitors.rawValue
     @State private var following = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage("dimension") private var dimensionID = Dimension.source.rawValue
 
-    private var metric: Metric { Metric(rawValue: metricID) ?? .revenue }
+    private var metric: Metric { Metric(rawValue: metricID) ?? .visitors }
     private var dimension: Dimension { Dimension(rawValue: dimensionID) ?? .source }
     private struct Scope: Equatable { let site: UUID?; let period: Period }
 
     var body: some View {
-        @Bindable var model = model
-        VStack(alignment: .leading, spacing: 16) {
-            Chips(options: Period.allCases.map { ($0, $0.label) }, selection: $model.period)
+        VStack(alignment: .leading, spacing: 10) {
             if let error = model.overviewError { Notice(icon: "wifi.exclamationmark", text: error) }
             if let o = model.overview {
                 content(o)
@@ -33,97 +31,120 @@ struct TrafficSection: View {
     }
 
     @ViewBuilder private func content(_ o: Overview) -> some View {
-        // Right above the chart they change.
-        // One row that slides, so the chart stays on the first screen.
-        ScrollViewReader { tiles in ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(Metric.allCases) { m in tile(m, o).frame(width: typeSize.isAccessibilitySize ? 190 : 108).id(m.rawValue) }
-            }
-            .padding(.horizontal, Theme.gutter)
-        }
-        .scrollIndicators(.hidden)
-        .onAppear { tiles.scrollTo(metricID, anchor: .center) }
-        }
-        .padding(.horizontal, -Theme.gutter)
-        .sensoryFeedback(.selection, trigger: metricID)
-
-        TrendCard(overview: o, metric: metric, mentions: model.mentionDays)
+        TrendCard(overview: o, metric: metric, mentions: model.mentionDays) { metrics(o) }
             .id("\(model.siteID?.uuidString ?? "all")-\(o.points.first?.day ?? "")-\(o.points.count)")
-
-        InsightsSection()
-
         if model.termsLoaded { follow }
-
-        SectionTitle("Where visitors come from and go").padding(.top, 16)
-        Chips(options: Dimension.allCases.map { ($0.rawValue, $0.title) }, selection: $dimensionID, scrolls: true)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(dimension.title)
-                Spacer()
-                Text("Visitors")
-            }
-            .font(.subheadline.weight(.medium)).foregroundStyle(Theme.secondary).padding(.horizontal, 14)
-            BarList(rows: (o.breakdowns[dimension.rawValue] ?? []).map { .init(id: $0.key, label: dimension.label(for: $0.key), value: $0.visitors) },
-                    empty: dimension == .goal ? "No goals reached yet. Add goals under Edit." : "No visits in this period.",
-                    open: dimension == .page ? { row in Task { await model.open(path: row.id) } } : nil)
-        }
-        .panel(padding: 14)
-
-        SectionTitle("Each visit").padding(.top, 16)
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
-            Fact(label: "Bounce rate", value: Format.percent(o.totals.sessions > 0 ? Double(o.totals.bouncedSessions) / Double(o.totals.sessions) : 0))
-            Fact(label: "Average visit", value: Format.duration(o.totals.avgDurationSeconds))
-            Fact(label: "Orders", value: Format.count(o.current.purchases))
-            Fact(label: "Goals reached", value: Format.count(o.totals.goalCompletions))
-        }
-
+        InsightsSection()
+        breakdown(o)
+        if let days = model.insightDays?.first(where: { $0.siteId == model.siteID })?.days { ActiveDays(days: days) }
     }
 
-    /// Offers X tracking until there is a phrase, then says if it isn't working.
-    @ViewBuilder private var follow: some View {
-        let terms = model.visibleTerms
-        if terms.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                SectionTitle("See who's posting about you")
-                Text("Follow your brand on X. Each post shows up on your chart, on the day it was posted.")
-                    .font(.callout).foregroundStyle(Theme.secondary)
-                Button("Follow a phrase on X") { following = true }.buttonStyle(PillButton(kind: .secondary))
+    // MARK: The six figures
+
+    /// All of them at once. Tapping one puts it in the chart.
+    private func metrics(_ o: Overview) -> some View {
+        let columns = typeSize.isAccessibilitySize ? 1 : 3
+        return VStack(spacing: 2) {
+            ForEach(Array(stride(from: 0, to: Self.order.count, by: columns)), id: \.self) { start in
+                HStack(spacing: 2) { ForEach(Self.order[start..<start + columns]) { cell($0, o) } }
             }
-            .panel()
-        } else if terms.contains(where: { model.searching.contains($0.id) }) {
-            HStack(spacing: 12) {
-                ProgressView().tint(.white)
-                Text("Looking for posts on X…").font(.callout).foregroundStyle(Theme.ink)
-            }
-            .panel(padding: 16)
-        } else if let e = terms.compactMap(\.lastError).first {
-            Notice(icon: "exclamationmark.triangle", text: "Couldn't search X: \(e). Klout keeps trying every hour.")
         }
+        .padding(4)
+        .sensoryFeedback(.selection, trigger: metricID)
     }
 
-    /// Tapping a tile puts that number in the chart.
-    private func tile(_ m: Metric, _ o: Overview) -> some View {
+    private static let order: [Metric] = [.visitors, .revenue, .conversion, .pageviews, .rpv, .aov]
+
+    private func cell(_ m: Metric, _ o: Overview) -> some View {
         let on = m == metric
-        let change = o.current.change(m, from: o.previous)
         return Button { withAnimation(.snappy) { metricID = m.rawValue } } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(m.label).font(.footnote.weight(.medium)).foregroundStyle(on ? Color.black.opacity(0.65) : Theme.secondary).lineLimit(1).minimumScaleFactor(0.65)
-                Text(m.format(o.current.value(m), currency: o.currency, compact: true))
-                    .font(.title2.weight(.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
-                    .foregroundStyle(on ? Color.black : Theme.ink)
-                Text(change.map(Format.change) ?? "–").font(.footnote.weight(.semibold)).monospacedDigit()
-                    .foregroundStyle(on ? Color.black.opacity(0.65) : change.map { $0 > 0 ? Theme.positive : $0 < 0 ? Theme.negative : Theme.secondary } ?? Theme.secondary)
-                    .accessibilityLabel(change.map { "\(Format.change($0)) vs. the period before" } ?? "")
+            VStack(alignment: .leading, spacing: 1) {
+                Text(m.short).quiet().oneLine()
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(m.format(o.current.value(m), currency: o.currency, compact: true))
+                        .font(.body.weight(.medium)).monospacedDigit().foregroundStyle(Theme.ink).oneLine().layoutPriority(1)
+                    Delta(change: o.current.change(m, from: o.previous)).oneLine()
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
-            .padding(.horizontal, 12)
-            .background(on ? Color.white : Theme.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay { if !on { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 1) } }
+            .padding(.horizontal, 9).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+            .background(on ? Theme.picked.opacity(0.8) : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableCard())
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("metric-\(m.rawValue)")
+    }
+
+    // MARK: Where from
+
+    private func breakdown(_ o: Overview) -> some View {
+        let picked = Binding(get: { dimension }, set: { dimensionID = $0.rawValue })
+        return VStack(spacing: 0) {
+            Segments(options: Dimension.allCases.map { .init(value: $0, label: $0.title) }, selection: picked, wide: true, bare: true).padding(.horizontal, 4)
+            Hairline()
+            BarList(rows: (o.breakdowns[dimension.rawValue] ?? []).map { .init(id: $0.key, label: dimension.label(for: $0.key), value: $0.visitors) },
+                    empty: dimension == .goal ? "No goals reached yet. Add goals under Edit." : "No visits in this period.",
+                    icon: { row in icon(row) },
+                    open: dimension == .page ? { row in Task { await model.open(path: row.id) } } : nil)
+                .padding(.vertical, 4)
+            CardFooter {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 0))
+                layout {
+                    Text("Bounce \((o.totals.sessions > 0 ? Double(o.totals.bouncedSessions) / Double(o.totals.sessions) : 0).formatted(.percent.precision(.fractionLength(0))))")
+                    Spacer(minLength: 6)
+                    Text("Visit \(Format.duration(o.totals.avgDurationSeconds))")
+                    Spacer(minLength: 6)
+                    Text("\(Format.count(o.current.purchases)) \(o.current.purchases == 1 ? "order" : "orders")")
+                    Spacer(minLength: 6)
+                    Text("\(Format.count(o.totals.goalCompletions)) \(o.totals.goalCompletions == 1 ? "goal" : "goals")")
+                }
+                .oneLine()
+            }
+        }
+        .panel(padding: 0)
+    }
+
+    private func icon(_ row: BarList.Row) -> (name: String, color: Color) {
+        switch dimension {
+        case .source: BarList.source(row)
+        case .page: ("doc.fill", Theme.secondary)
+        case .country: ("mappin", Theme.secondary)
+        case .device: (row.id == "desktop" ? "desktopcomputer" : row.id == "tablet" ? "ipad" : "iphone", Theme.secondary)
+        case .goal: ("flag.fill", Theme.positive)
+        }
+    }
+
+    // MARK: Posts
+
+    /// Offers X tracking until there is a phrase, then says if it isn't working.
+    @ViewBuilder private var follow: some View {
+        let terms = model.visibleTerms
+        if terms.isEmpty {
+            Button { following = true } label: {
+                HStack(spacing: 10) {
+                    Tile(icon: "bubble.left.fill", color: Theme.people)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Follow a phrase on X").font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
+                        Text("See who posts about you, on the chart").quiet()
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "plus").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
+                }
+                .cardRow(minHeight: 58)
+            }
+            .buttonStyle(RowStyle())
+            .accessibilityLabel("Follow a phrase on X")
+            .panel(padding: 0)
+        } else if terms.contains(where: { model.searching.contains($0.id) }) {
+            HStack(spacing: 12) {
+                ProgressView().tint(.white)
+                Text("Looking for posts on X…").font(.subheadline).foregroundStyle(Theme.ink)
+            }
+            .panel()
+        } else if let e = terms.compactMap(\.lastError).first {
+            Notice(icon: "exclamationmark.triangle.fill", text: "Couldn't search X: \(e). Klout keeps trying every hour.")
+        }
     }
 }

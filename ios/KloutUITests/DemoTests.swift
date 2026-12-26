@@ -99,7 +99,7 @@ final class DemoTests: XCTestCase {
         for _ in 0..<8 where !app.buttons["Delete website"].isHittable { app.swipeUp() }
         XCTAssertTrue(app.buttons["Delete website"].isHittable, "the end can be reached")
         shot("demo-04f-edit-end")
-        app.buttons["Close"].tap()
+        app.buttons["Cancel"].tap()
         XCTAssertTrue(code.waitForNonExistence(timeout: 10))
 
         app.buttons["tab-rankings"].tap()
@@ -107,12 +107,12 @@ final class DemoTests: XCTestCase {
         shot("demo-04-rankings")
         checkTargets("Rankings")
         app.buttons["Add keyword"].tap()
-        let more = app.buttons["moreOptions"]
-        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        let term = app.textFields["keyword"]
+        XCTAssertTrue(term.waitForExistence(timeout: 10))
         shot("demo-04c-add-keyword")
         checkTargets("Add keyword")
-        app.buttons["Close"].tap()
-        XCTAssertTrue(more.waitForNonExistence(timeout: 10))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(term.waitForNonExistence(timeout: 10))
 
         app.buttons["tab-activity"].tap()
         XCTAssertTrue(app.buttons["alert"].firstMatch.waitForExistence(timeout: 10))

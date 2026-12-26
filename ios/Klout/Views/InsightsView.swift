@@ -6,21 +6,25 @@ struct InsightsSection: View {
 
     var body: some View {
         if let days = model.insightDays {
-            VStack(alignment: .leading, spacing: 14) {
-                SectionTitle("Insights")
-                let all = model.insights
-                if all.isEmpty {
-                    let left = Insights.daysToGo(days)
-                    Notice(icon: "chart.line.uptrend.xyaxis", text: left > 0
-                        ? "Klout is learning what a normal day looks like. After \(left == 1 ? "1 more day" : "\(left) more days") of visits, unusual days show up here."
-                        : "No unusual days in the last 4 weeks.")
+            let all = model.insights
+            VStack(alignment: .leading, spacing: 0) {
+                CardHeader(title: "Insights", count: all.isEmpty ? nil : all.count) {
+                    if all.count > 2 {
+                        NavigationLink { AllInsights() } label: { HeaderLink("View all") }.buttonStyle(PressableCard()).accessibilityIdentifier("allInsights")
+                    }
                 }
-                ForEach(all.prefix(2)) { InsightCard(insight: $0) }
-                if all.count > 2 {
-                    NavigationLink("View all insights") { AllInsights() }.buttonStyle(PillButton(kind: .secondary)).accessibilityIdentifier("allInsights")
+                VStack(alignment: .leading, spacing: 0) {
+                    if all.isEmpty {
+                        let left = Insights.daysToGo(days)
+                        Text(left > 0 ? "Klout is learning what a normal day looks like. Unusual days show up here after \(left == 1 ? "1 more day" : "\(left) more days") of visits."
+                                      : "No unusual days in the last 4 weeks.")
+                            .quiet().padding(.vertical, 8).cardRow()
+                    }
+                    ForEach(all.prefix(2)) { InsightRow(insight: $0) }
                 }
+                .padding(.vertical, 4)
             }
-            .padding(.top, 16)
+            .panel(padding: 0)
         }
     }
 }
@@ -29,7 +33,7 @@ private struct AllInsights: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 14) { ForEach(model.insights) { InsightCard(insight: $0) } }.padding(Theme.gutter)
+            VStack(spacing: 0) { ForEach(model.insights) { InsightRow(insight: $0) } }.padding(.vertical, 4).panel(padding: 0).padding(Theme.gutter)
         }
         .detailPage("Insights")
     }
@@ -45,34 +49,26 @@ private extension Insight {
     var flag: Color { up ? Theme.positive : Theme.negative }
 }
 
-private struct InsightCard: View {
+private struct InsightRow: View {
     let insight: Insight
     @Environment(AppModel.self) private var model
 
     var body: some View {
         NavigationLink { InsightPage(insight: insight) } label: {
-            HStack(spacing: 14) {
-                Image(systemName: insight.up ? "arrow.up.right" : "arrow.down.right")
-                    .font(.headline).foregroundStyle(.black).frame(width: 44, height: 44).background(insight.flag, in: Circle())
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(insight.title).font(.headline).foregroundStyle(Theme.ink)
-                        if !model.seenInsights.contains(insight.id) {
-                            Text("New").font(.footnote.weight(.bold)).foregroundStyle(.black)
-                                .padding(.horizontal, 8).padding(.vertical, 3).background(.white, in: Capsule())
-                        }
-                    }
-                    Text(model.selectedSites.count > 1 ? "\(insight.date) · \(model.siteName(insight.siteId))" : insight.date)
-                        .font(.subheadline).foregroundStyle(Theme.secondary)
+            HStack(spacing: 10) {
+                Tile(icon: insight.up ? "arrow.up" : "arrow.down", color: insight.flag)
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text(insight.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
+                    Text(insight.isToday ? "Today" : Period.date(insight.day)?.formatted(DayColumns.date) ?? "").quiet()
                 }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondary)
+                .lineLimit(1)
+                if !model.seenInsights.contains(insight.id) { Circle().fill(Theme.people).frame(width: 7, height: 7).accessibilityLabel("New") }
+                Spacer(minLength: 4)
+                Chip(insight.measure.text(insight.actual, currency: model.sites.first { $0.id == insight.siteId }?.currency ?? model.currency), color: insight.flag)
             }
-            .panel(padding: 16)
-            .contentShape(Rectangle())
+            .cardRow()
         }
-        .buttonStyle(PressableCard())
+        .buttonStyle(RowStyle())
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("insight")
     }
@@ -88,23 +84,29 @@ private struct InsightPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("\(insight.date) · \(model.siteName(insight.siteId))").font(.subheadline).foregroundStyle(Theme.secondary)
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
                     Headline(insight.title)
-                    Text(insight.explanation(currency: currency)).font(.body).foregroundStyle(Theme.ink)
+                    Text("\(insight.date) · \(model.siteName(insight.siteId))").quiet()
+                    Text(insight.explanation(currency: currency)).font(.subheadline).foregroundStyle(Theme.ink.opacity(0.85)).padding(.top, 4)
                 }
-                VStack(alignment: .leading, spacing: 16) {
-                    InsightChart(insight: insight, label: insight.measure.text(insight.actual, currency: currency))
-                    VStack(alignment: .leading, spacing: 10) {
-                        key("What Klout expected") { Capsule().fill(ColumnDrawing.ghost).frame(width: 12, height: 22) }
-                        key(insight.measure.title) { Circle().fill(insight.color).frame(width: 10, height: 10) }
-                        key("The unusual day") { Circle().fill(insight.flag).frame(width: 16, height: 16) }
+                .padding(.horizontal, 4).padding(.bottom, 4)
+                VStack(alignment: .leading, spacing: 0) {
+                    InsightChart(insight: insight, label: insight.measure.text(insight.actual, currency: currency)).padding(14)
+                    CardFooter {
+                        key("Expected") { Capsule().fill(Theme.empty).frame(width: 6, height: 14) }
+                        Spacer(minLength: 4)
+                        key(insight.measure.title) { Circle().fill(insight.color).frame(width: 8, height: 8) }
+                        Spacer(minLength: 4)
+                        key("Unusual day") { Circle().fill(insight.flag).frame(width: 11, height: 11) }
                     }
                 }
-                .panel(padding: 16)
-                SectionTitle(insight.up ? "What drove it" : "What fell").padding(.top, 8)
-                drivers
+                .panel(padding: 0)
+                VStack(alignment: .leading, spacing: 0) {
+                    CardHeader(title: insight.up ? "What drove it" : "What fell")
+                    drivers.padding(.vertical, 4)
+                }
+                .panel(padding: 0)
             }
             .padding(Theme.gutter)
         }
@@ -118,34 +120,29 @@ private struct InsightPage: View {
     }
 
     private func key<Mark: View>(_ text: String, @ViewBuilder mark: () -> Mark) -> some View {
-        HStack(spacing: 10) {
-            mark().frame(width: 24)
-            Text(text).font(.subheadline).foregroundStyle(Theme.ink)
+        HStack(spacing: 6) {
+            mark()
+            Text(text).oneLine()
         }
         .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var drivers: some View {
         if let error {
-            Notice(icon: "wifi.exclamationmark", text: error)
+            Text(error).quiet().cardRow()
         } else if let segments {
-            if segments.isEmpty {
-                Text("No single source, country, device or page explains it.").font(.callout).foregroundStyle(Theme.secondary)
-            }
+            if segments.isEmpty { Text("No single source, country, device or page explains it.").quiet().cardRow() }
             ForEach(segments) { s in
-                let dimension = Dimension(rawValue: s.dimension)
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(Self.names[s.dimension] ?? s.dimension).font(.subheadline).foregroundStyle(Theme.secondary)
-                        Text(dimension?.label(for: s.key) ?? s.key).font(.title3.weight(.semibold)).foregroundStyle(Theme.ink)
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(Dimension(rawValue: s.dimension)?.label(for: s.key) ?? s.key).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
+                        Text(Self.names[s.dimension] ?? s.dimension).quiet()
                     }
                     Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 4) {
-                        Text(insight.measure.text(s.value, currency: currency)).font(.title2.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.ink)
-                        Text("usually \(insight.measure.text(s.usual, currency: currency))").font(.subheadline).monospacedDigit().foregroundStyle(Theme.secondary)
-                    }
+                    Text("usually \(insight.measure.text(s.usual, currency: currency))").quiet().monospacedDigit()
+                    Chip(insight.measure.text(s.value, currency: currency), color: insight.flag)
                 }
-                .panel(padding: 16)
+                .cardRow(minHeight: 54)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("driver")
             }
@@ -180,22 +177,22 @@ private struct InsightChart: View {
                             stem.addLine(to: CGPoint(x: x, y: y(p.actual)))
                             context.stroke(stem, with: .color(insight.flag), lineWidth: 3)
                         }
-                        context.fill(ColumnDrawing.column(b.x, y(r.high), b.width, max(y(r.low) - y(r.high), 4)), with: .color(ColumnDrawing.ghost))
+                        context.fill(ColumnDrawing.column(b.x, y(r.high), b.width, max(y(r.low) - y(r.high), 4)), with: .color(Theme.empty))
                     }
-                    let radius: CGFloat = last ? 9 : 5
+                    let radius: CGFloat = last ? 6 : 3.5
                     context.fill(Path(ellipseIn: CGRect(x: x - radius, y: y(p.actual) - radius, width: radius * 2, height: radius * 2)), with: .color(last ? insight.flag : insight.color))
                     if last {
                         context.draw(Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink), at: CGPoint(x: x - 16, y: y(p.actual)), anchor: .trailing)
                     }
                 }
             }
-            .frame(height: 200)
+            .frame(height: 160)
             HStack {
                 Text(date(points.first?.day))
                 Spacer()
                 Text(date(points.last?.day))
             }
-            .font(.footnote).foregroundStyle(Theme.secondary)
+            .font(.caption).foregroundStyle(Theme.secondary)
         }
         .accessibilityElement()
         .accessibilityLabel("\(insight.measure.title) next to the range Klout expected, day by day")
