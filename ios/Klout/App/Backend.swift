@@ -261,9 +261,10 @@ actor Backend {
             ]))
         }
         @Sendable func stretch(_ from: Date, _ to: Date) async throws -> [SiteSeries] {
-            period.isDay
-                ? try await rpc("klout_portfolio_hourly", ["_site_ids": ids, "_from": PostgresDate.string(from), "_to": PostgresDate.string(to), "_tz": Self.zone])
-                : try await rpc("klout_portfolio_daily", ["_site_ids": ids, "_from": Period.day(from), "_to": Period.day(to), "_tz": Self.zone])
+            if period.isDay {
+                return try await rpc("klout_portfolio_hourly", ["_site_ids": ids, "_from": PostgresDate.string(from), "_to": PostgresDate.string(to), "_tz": Self.zone])
+            }
+            return try await rpc("klout_portfolio_daily", ["_site_ids": ids, "_from": Period.day(from), "_to": Period.day(to), "_tz": Self.zone])
         }
         // Hours that haven't come yet aren't zeros.
         async let latest = stretch(start, min(end, now))
