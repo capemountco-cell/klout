@@ -13,7 +13,7 @@ struct KloutApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
-                .tint(Theme.accent)
+                .tint(Theme.people)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { RankNotifier.schedule() }
@@ -22,14 +22,14 @@ struct KloutApp: App {
     }
 }
 
-/// Opens Rankings when a notification is tapped.
+/// Opens Activity when a notification is tapped.
 final class NotificationHandler: NSObject, UNUserNotificationCenterDelegate {
     static let opened = Notification.Name("openRankings")
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler done: @escaping () -> Void) {
         DispatchQueue.main.async {
-            UserDefaults.standard.set(AppTab.rankings.rawValue, forKey: "tab")
+            UserDefaults.standard.set(AppTab.activity.rawValue, forKey: "tab")
             NotificationCenter.default.post(name: Self.opened, object: nil)
             done()
         }

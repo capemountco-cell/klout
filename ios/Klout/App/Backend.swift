@@ -231,20 +231,34 @@ actor Backend {
 
     // MARK: Figures
 
+    /// Three months of days per site, which the insights are worked out from.
+    func insightDays(sites: [Site]) async throws -> [SiteInsightDays] {
+        try await rpc("klout_insight_series", ["_site_ids": sites.map(\.id.uuidString), "_days": 90])
+    }
+
+    func segments(of i: Insight) async throws -> [InsightSegment] {
+        try await rpc("klout_insight_segments", ["_site_id": i.siteId.uuidString, "_day": i.day, "_span": i.measure.span, "_money": i.measure == .revenue, "_up": i.up])
+    }
+
     func overview(sites: [Site], period: Period, currency: String) async throws -> Overview {
         let now = Date()
         let ids = sites.map(\.id.uuidString)
-        let start = period.start(now: now), before = period.previousStart(now: now)
+        let start = period.start(now: now), end = Period.end(now: now), before = period.previousStart(now: now)
         @Sendable func totals(_ from: Date, _ to: Date) async throws -> Totals {
             try await rpc("klout_stats_totals", ["_site_ids": ids, "_from": PostgresDate.string(from), "_to": PostgresDate.string(to)])
         }
+        @Sendable func visitors(_ from: Date, _ to: Date) async throws -> [UUID: Int] {
+            struct Row: Decodable { let siteId: UUID; let visitors: Int }
+            let rows: [Row] = try await rpc("klout_site_visitors", ["_site_ids": ids, "_from": PostgresDate.string(from), "_to": PostgresDate.string(to)])
+            return Dictionary(uniqueKeysWithValues: rows.map { ($0.siteId, $0.visitors) })
+        }
         @Sendable func breakdown(_ d: Dimension) async throws -> (String, [BreakdownRow]) {
             (d.rawValue, try await rpc("klout_stats_breakdown", [
-                "_site_ids": ids, "_from": PostgresDate.string(start), "_to": PostgresDate.string(now), "_dimension": d.rawValue, "_limit": 8,
+                "_site_ids": ids, "_from": PostgresDate.string(start), "_to": PostgresDate.string(end), "_dimension": d.rawValue, "_limit": 8,
             ]))
         }
         async let daily: [SiteSeries] = rpc("klout_portfolio_daily", ["_site_ids": ids, "_from": Period.day(before), "_to": Period.day(now)])
-        async let current = totals(start, now)
+        async let current = totals(start, end)
         async let previous = totals(before, start.addingTimeInterval(-1))
         async let source = breakdown(.source)
         async let page = breakdown(.page)
@@ -253,10 +267,12 @@ actor Backend {
         async let goal = breakdown(.goal)
 
         let currencies = Dictionary(uniqueKeysWithValues: sites.map { ($0.id, $0.currency) })
-        let points = Series.combine(try await daily, currencies: currencies, currency: currency)
+        let series = try await daily
+        let points = Series.combine(series, currencies: currencies, currency: currency)
         let first = Period.day(start)
         let split = (points.filter { $0.day >= first }, points.filter { $0.day < first })
         let t = try await current
+        let each = sites.count > 1 ? SiteFigures.split(series, from: first, visitors: try await visitors(start, end), before: try await visitors(before, start.addingTimeInterval(-1))) : nil
         return Overview(
             points: split.0,
             current: Summary(points: split.0, visitors: t.visitors),
@@ -265,18 +281,55 @@ actor Backend {
             breakdowns: Dictionary(uniqueKeysWithValues: try await [source, page, country, device, goal]),
             currency: currency,
             mixedCurrency: Set(currencies.values).count > 1,
-            loadedAt: now)
+            loadedAt: now,
+            before: split.1,
+            sites: each)
     }
 
     func live(sites: [Site]) async throws -> LiveSnapshot {
         try await rpc("klout_stats_live", ["_site_ids": sites.map(\.id.uuidString)])
     }
 
+    /// The site a path was last viewed on.
+    func pageSite(sites: [Site], path: String) async throws -> UUID? {
+        try await rpc("klout_page_site", ["_site_ids": sites.map(\.id.uuidString), "_path": path])
+    }
+
+    // MARK: Posts on X
+
+    func mentionTerms() async throws -> [MentionTerm] {
+        try await select("klout_mention_terms", ["select": "id,site_id,term,last_error,last_checked_at", "order": "created_at.asc"])
+    }
+
+    func addMentionTerm(site: UUID, term: String) async throws -> UUID {
+        struct Row: Decodable { let id: UUID }
+        do {
+            let row: Row = try await insert("klout_mention_terms", ["site_id": site.uuidString, "term": term], returning: "id")
+            return row.id
+        } catch let e as BackendError where e.status == 409 {
+            throw BackendError(status: 409, code: e.code, message: "You're already following that phrase")
+        }
+    }
+
+    func findMentions(_ term: UUID) async throws {
+        try await function("klout-mentions", body: ["termId": term.uuidString.lowercased()])
+    }
+
+    func mentionDays(sites: [Site], period: Period) async throws -> [MentionDay] {
+        let now = Date()
+        return try await rpc("klout_mentions_daily", ["_site_ids": sites.map(\.id.uuidString), "_from": PostgresDate.string(period.start(now: now)), "_to": PostgresDate.string(Period.end(now: now))])
+    }
+
+    /// One UTC day's posts, most seen first.
+    func mentions(sites: [Site], day: String) async throws -> [Mention] {
+        try await rpc("klout_mentions_list", ["_site_ids": sites.map(\.id.uuidString), "_day": day, "_limit": 100])
+    }
+
     // MARK: Rankings
 
     func keywords() async throws -> [Keyword] {
         try await select("klout_keywords", [
-            "select": "id,site_id,keyword,domain,country,language,alert_threshold,last_position,previous_position,best_position,last_url,last_error,last_checked_at,boost_until",
+            "select": "id,site_id,keyword,domain,country,language,alert_threshold,last_position,previous_position,best_position,last_url,last_error,last_checked_at,boost_until,compared,last_seen_in,last_searches,ranked_position,ranked_at",
             "order": "created_at.asc",
         ])
     }
@@ -303,8 +356,11 @@ actor Backend {
     }
 
     func history(_ keyword: UUID) async throws -> [RankCheck] {
+        #if DEBUG
+        if Demo.on { return Demo.checks }
+        #endif
         let rows: [RankCheck] = try await select("klout_rank_checks", [
-            "select": "id,position,depth,checked_at", "keyword_id": "eq.\(keyword.uuidString.lowercased())", "order": "checked_at.desc", "limit": "90",
+            "select": "id,position,depth,checked_at,seen_in,searches", "keyword_id": "eq.\(keyword.uuidString.lowercased())", "order": "checked_at.desc", "limit": "300",
         ])
         return rows.reversed()
     }

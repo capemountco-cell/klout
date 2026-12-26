@@ -4,7 +4,6 @@ import Foundation
 enum Period: Int, CaseIterable, Identifiable, Codable {
     case week = 7, month = 30, quarter = 90
     var id: Int { rawValue }
-    var label: String { "\(rawValue)D" }
     var days: Int { rawValue }
 
     static let utc: Calendar = {
@@ -27,6 +26,13 @@ enum Period: Int, CaseIterable, Identifiable, Codable {
     /// First day of the window that ends today.
     func start(now: Date = Date()) -> Date {
         Self.utc.date(byAdding: .day, value: -(days - 1), to: Self.utc.startOfDay(for: now))!
+    }
+
+    /// Where a window that ends today stops: the end of the day, not this moment.
+    /// The phone's clock can be behind the server's, and then the newest visits
+    /// would count as the future and go missing.
+    static func end(now: Date = Date()) -> Date {
+        utc.date(byAdding: .day, value: 1, to: utc.startOfDay(for: now))!
     }
 
     /// First day of the equally long window before it.

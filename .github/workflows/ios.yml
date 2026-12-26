@@ -1,7 +1,8 @@
 name: iOS app
 
 # Builds, tests and packages the iPhone app. Put [live] in a commit message to
-# also run the end-to-end test, which creates throwaway data in the backend.
+# also photograph every screen and run the end-to-end test twice, which creates
+# throwaway data in the backend.
 on:
   push:
     branches: ["claude/ios-**", "main"]
@@ -16,6 +17,12 @@ permissions:
 
 jobs:
   build:
+    name: ${{ matrix.part }}
+    # Side by side: none of these needs another's result.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[live]') && '["unit","ipa","screens","screens-rest","live","live-again"]' || '["unit","ipa"]') }}
     # Intel: GitHub's Apple silicon runners were too short of capacity to start.
     runs-on: macos-15-intel
     timeout-minutes: 60
@@ -33,6 +40,7 @@ jobs:
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
           xcodebuild -version
       - name: Pick a simulator
+        if: matrix.part != 'ipa'
         run: |
           id=$(xcrun simctl list devices available -j | python3 -c "
           import json,sys
@@ -41,11 +49,16 @@ jobs:
           print(p[-1]['udid'])")
           echo "SIM=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id" || true
+      - name: Wait until the simulator has started
+        if: startsWith(matrix.part, 'screens') || startsWith(matrix.part, 'live')
+        run: xcrun simctl bootstatus "$SIM" -b
       - name: Unit tests
+        if: matrix.part == 'unit'
         run: |
           xcodebuild test -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" \
             -derivedDataPath build/dd -only-testing:KloutTests -quiet
       - name: Build the unsigned .ipa
+        if: matrix.part == 'ipa'
         run: |
           xcodebuild build -project Klout.xcodeproj -scheme Klout -configuration Release -sdk iphoneos \
             -destination generic/platform=iOS -derivedDataPath build/dd \
@@ -54,19 +67,44 @@ jobs:
           cp -R build/dd/Build/Products/Release-iphoneos/Klout.app build/Payload/
           cd build && zip -qry Klout.ipa Payload && ls -l Klout.ipa
       - uses: actions/upload-artifact@v4
+        if: matrix.part == 'ipa'
         with:
           name: Klout-ipa
           path: ios/build/Klout.ipa
-      - name: Live end-to-end test
-        if: contains(github.event.head_commit.message, '[live]')
+      - name: Screens and end-to-end tests
+        if: startsWith(matrix.part, 'screens') || startsWith(matrix.part, 'live')
         run: |
-          xcodebuild test -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" \
-            -derivedDataPath build/dd -only-testing:KloutUITests -resultBundlePath build/live.xcresult -quiet
+          # The two halves of the screens: whatever isn't in the first runs in the second.
+          HALF=(testScreens testNewSiteOpensEveryTime testLargeText)
+          case ${{ matrix.part }} in
+            live*) TESTS=(-only-testing:KloutUITests/LiveFlowTests) ;;
+            screens) TESTS=("${HALF[@]/#/-only-testing:KloutUITests/DemoTests/}") ;;
+            *) TESTS=(-only-testing:KloutUITests/DemoTests "${HALF[@]/#/-skip-testing:KloutUITests/DemoTests/}") ;;
+          esac
+          xcodebuild build-for-testing -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" -derivedDataPath build/dd -quiet
+          # A simulator that has just started keeps the machine so busy that the
+          # app stands still for a minute. Wait for that to pass, and keep a log.
+          mkdir -p build/load
+          idle() { top -l 2 -s 2 -n 0 | awk '/CPU usage/{v=$7} END{print int(v)}'; }
+          for _ in $(seq 40); do i=$(idle); echo "idle $i%"; [ "$i" -ge 70 ] && break; sleep 5; done
+          (set +e +o pipefail; while sleep 5; do
+            date +%H:%M:%S; top -l 2 -s 1 -n 6 -o cpu -stats pid,command,cpu,state | awk '/^Processes/{n++} n==2' | grep -vE '^(Shared|MemR|VM|Networks|Disks|$)'
+          done >> build/load/load.txt) &
+          xcodebuild test-without-building -project Klout.xcodeproj -scheme Klout -destination "id=$SIM" -derivedDataPath build/dd \
+            "${TESTS[@]}" -resultBundlePath build/ui.xcresult -quiet
+      - name: Say what failed
+        if: failure() && (startsWith(matrix.part, 'screens') || startsWith(matrix.part, 'live'))
+        run: |
+          xcrun xcresulttool get test-results summary --path build/ui.xcresult | python3 -c "
+          import json,sys
+          for f in json.load(sys.stdin).get('testFailures', []): print('FAILED', f.get('testIdentifierString'), '|', f.get('failureText'))"
       - name: Export screenshots
-        if: always() && contains(github.event.head_commit.message, '[live]')
-        run: xcrun xcresulttool export attachments --path build/live.xcresult --output-path build/screenshots
+        if: always() && (startsWith(matrix.part, 'screens') || startsWith(matrix.part, 'live'))
+        run: xcrun xcresulttool export attachments --path build/ui.xcresult --output-path build/screenshots
       - uses: actions/upload-artifact@v4
-        if: always() && contains(github.event.head_commit.message, '[live]')
+        if: always() && (startsWith(matrix.part, 'screens') || startsWith(matrix.part, 'live'))
         with:
-          name: screenshots
-          path: ios/build/screenshots
+          name: screenshots-${{ matrix.part }}
+          path: |
+            ios/build/screenshots
+            ios/build/load

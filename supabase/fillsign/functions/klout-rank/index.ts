@@ -5,11 +5,8 @@
 //
 // The Serper key lives only here, as the KLOUT_SERPER_API_KEY secret.
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { findDomain, type Organic } from "./rank.ts";
+import { check, MAX_SEARCHES, type Organic } from "./rank.ts";
 
-// Google's top 100: ten pages, one Serper credit each. Serper no longer returns
-// more than a page per request, so stop at the first page that has the site.
-const PAGES = 10;
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const cors = {
@@ -22,7 +19,18 @@ const reply = (body: unknown, status = 200) =>
 
 type Job = { id: string; keyword: string; domain: string; country: string; language: string };
 
-async function searchPage(key: string, job: Job, page: number): Promise<Organic[]> {
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+// Serper refuses bursts, so searches start a quarter of a second apart.
+let next = 0;
+async function turn() {
+  const at = Math.max(Date.now(), next);
+  next = at + 250;
+  await sleep(at - Date.now());
+}
+
+async function searchPage(key: string, job: Job, page: number, tries = 5): Promise<Organic[]> {
+  await turn();
   const res = await fetch("https://google.serper.dev/search", {
     method: "POST",
     headers: { "X-API-KEY": key, "content-type": "application/json" },
@@ -31,6 +39,11 @@ async function searchPage(key: string, job: Job, page: number): Promise<Organic[
   });
   if (!res.ok) {
     await res.body?.cancel();
+    // Another check may be running at the same moment.
+    if (res.status === 429 && tries > 1) {
+      await sleep(1000 + Math.random() * 1500);
+      return searchPage(key, job, page, tries - 1);
+    }
     if (res.status === 401 || res.status === 403) throw new Error("Serper rejected the API key");
     throw new Error(`Google search failed (${res.status})`);
   }
@@ -62,30 +75,22 @@ Deno.serve(async (req) => {
   }
 
   const { data: jobs, error } = await admin.rpc("klout_claim_keywords", {
-    _keyword_id: keywordId, _limit: keywordId ? 1 : 25, _credits: PAGES,
+    _keyword_id: keywordId, _limit: keywordId ? 1 : 12, _credits: MAX_SEARCHES,
   });
   if (error) return reply({ error: "could not load keywords" }, 500);
 
   let checked = 0;
   let failed = 0;
+  const ids = ((jobs ?? []) as Job[]).map((j) => j.id);
+  const { data: last } = await admin.from("klout_keywords").select("id").in("id", ids).not("last_position", "is", null);
+  const ranked = new Set((last ?? []).map((k: { id: string }) => k.id));
   const run = async (job: Job) => {
     let used = 0;
-    let seen = 0;
     let row: Record<string, unknown> = {};
     try {
-      for (let page = 1; page <= PAGES; page++) {
-        used++;
-        const results = await searchPage(key, job, page);
-        const at = findDomain(results, job.domain);
-        if (at >= 0) {
-          row = { _position: seen + at + 1, _url: results[at].link, _title: results[at].title };
-          seen += results.length;
-          break;
-        }
-        seen += results.length;
-        if (results.length === 0) break;
-      }
-      if (seen === 0) throw new Error("Google returned no results");
+      // Counted here as well, so a check that fails half way is charged right.
+      const r = await check((page) => (used++, searchPage(key, job, page)), job.domain, ranked.has(job.id));
+      row = { _position: r.found?.position ?? null, _url: r.found?.url ?? null, _title: r.found?.title ?? null, _depth: r.depth, _seen_in: r.seenIn, _searches: r.searches };
       checked++;
     } catch (e) {
       failed++;
@@ -93,12 +98,12 @@ Deno.serve(async (req) => {
     }
     const { error } = await admin.rpc("klout_record_rank", {
       _keyword_id: job.id, _position: null, _url: null, _title: null, _error: null,
-      _depth: seen, _refund: PAGES - used, ...row,
+      _depth: 0, _refund: MAX_SEARCHES - used, ...row,
     });
     if (error) console.error("record", error.message);
   };
   const queue = [...((jobs ?? []) as Job[])];
-  const work = Promise.all(Array.from({ length: 8 }, async () => {
+  const work = Promise.all(Array.from({ length: 3 }, async () => {
     for (let job = queue.shift(); job; job = queue.shift()) await run(job);
   }));
   // The schedule doesn't wait for an answer; a member asking for a check does.

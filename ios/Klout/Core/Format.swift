@@ -29,6 +29,19 @@ enum Format {
         return f.string(from: NSNumber(value: value)) ?? "\(value) \(currency)"
     }
 
+    /// Money beside a graph: no empty decimals, and short enough for a narrow edge.
+    static func axis(minor: Double, currency: String) -> String {
+        let digits = digits(currency), value = minor / pow(10, Double(digits))
+        let f = NumberFormatter()
+        f.numberStyle = .currency
+        f.currencyCode = currency
+        let short = value >= 10_000, shown = short ? value / 1000 : value, round = shown == shown.rounded()
+        f.minimumFractionDigits = round || short ? 0 : digits
+        f.maximumFractionDigits = round ? 0 : short ? 1 : digits
+        if short { f.positiveSuffix = "K" + (f.positiveSuffix ?? "") }
+        return f.string(from: NSNumber(value: shown)) ?? "\(value)"
+    }
+
     static func percent(_ ratio: Double) -> String {
         (ratio * 100).formatted(.number.precision(.fractionLength(ratio == 0 ? 0 : 2))) + "%"
     }
@@ -56,6 +69,16 @@ enum Host {
         guard labels.count >= 2, labels.allSatisfy({ !$0.isEmpty }),
               host.unicodeScalars.allSatisfy(allowed.contains) else { return nil }
         return host
+    }
+}
+
+enum PageLink {
+    /// A tracked path on its own site. Paths come from visitors' browsers, so
+    /// anything that would lead to another host is refused.
+    static func url(domain: String?, path: String) -> URL? {
+        guard let domain, path.hasPrefix("/"), let url = URL(string: "https://\(domain)\(path)"),
+              url.host?.lowercased() == domain.lowercased(), url.user == nil, url.port == nil else { return nil }
+        return url
     }
 }
 

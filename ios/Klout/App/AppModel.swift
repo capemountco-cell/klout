@@ -1,6 +1,11 @@
 import Foundation
 import Observation
 
+struct OpenPage: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -12,9 +17,27 @@ final class AppModel {
     var siteID: UUID? { didSet { UserDefaults.standard.set(siteID?.uuidString, forKey: "site") } }
     var period: Period { didSet { UserDefaults.standard.set(period.rawValue, forKey: "period") } }
 
+    /// Set after adding a site, so the Sites tab opens it.
+    var openSite: UUID?
+    /// Goes up each time a tab is tapped while it's already showing.
+    var homeTaps: [String: Int] = [:]
+    /// The row whose Delete button shows. One at a time.
+    var swiped: UUID?
+
     private(set) var overview: Overview?
     private(set) var overviewError: String?
     private var overviewKey = ""
+
+    /// Visitors in the last 5 minutes.
+    private(set) var online: Int?
+    private(set) var terms: [MentionTerm] = []
+    private(set) var termsLoaded = false
+    private(set) var mentionDays: [MentionDay] = []
+    private(set) var searching: Set<UUID> = []
+    /// nil until the first answer.
+    private(set) var insightDays: [SiteInsightDays]?
+    private(set) var insights: [Insight] = []
+    private(set) var seenInsights = Set(UserDefaults.standard.stringArray(forKey: "seenInsights") ?? [])
 
     private(set) var keywords: [Keyword] = []
     private(set) var alerts: [RankAlert] = []
@@ -37,7 +60,6 @@ final class AppModel {
     }
 
     var selectedSites: [Site] { siteID.flatMap { id in sites.first { $0.id == id } }.map { [$0] } ?? sites }
-    var scopeTitle: String { selectedSites.count == 1 ? selectedSites[0].name : "All sites" }
     /// Money is shown in the selected site's currency, or the most common one.
     var currency: String {
         let all = selectedSites.map(\.currency)
@@ -58,6 +80,11 @@ final class AppModel {
     // MARK: Sites
 
     func loadSites() async {
+        #if DEBUG
+        if Demo.on { (sites, phase) = (Demo.sites, .ready)
+            if !sites.contains(where: { $0.id == siteID }) { siteID = nil }
+            return }
+        #endif
         do {
             sites = try await backend.sites()
             if let siteID, !sites.contains(where: { $0.id == siteID }) { self.siteID = nil }
@@ -93,13 +120,25 @@ final class AppModel {
     // MARK: Overview
 
     func loadOverview() async {
+        #if DEBUG
+        if Demo.on {
+            (overview, mentionDays, terms, termsLoaded, online) = (Demo.overview(period, all: selectedSites.count > 1), Demo.days(period), [Demo.term], true, 12)
+            setInsights(Demo.insightDays(selectedSites))
+            return
+        }
+        #endif
         let scope = selectedSites
         guard !scope.isEmpty else { overview = nil; return }
         let key = "overview-\(siteID?.uuidString ?? "all")-\(period.rawValue)"
         if key != overviewKey {
             overviewKey = key
             overview = DiskCache.load(key)
+            mentionDays = []
+            online = nil
         }
+        if insightScope != siteID { (insightScope, insightDays, insights) = (siteID, nil, []) }
+        // Extras: the figures don't wait for them, or fail with them.
+        async let extras: Void = loadMentions(key: key)
         do {
             let fresh = try await backend.overview(sites: scope, period: period, currency: currency)
             guard key == overviewKey else { return }
@@ -109,11 +148,107 @@ final class AppModel {
         } catch {
             if key == overviewKey, !Self.isCancelled(error) { overviewError = Self.text(error) }
         }
+        await extras
+    }
+
+    // MARK: Insights
+
+    private var insightScope: UUID?
+
+    private func setInsights(_ days: [SiteInsightDays]) {
+        insightDays = days
+        insights = Insights.find(days, today: Period.day(Date()))
+    }
+
+    func siteName(_ id: UUID) -> String { sites.first { $0.id == id }?.name ?? "" }
+
+    func markSeen(_ insight: Insight) {
+        guard seenInsights.insert(insight.id).inserted else { return }
+        UserDefaults.standard.set(Array(seenInsights), forKey: "seenInsights")
+    }
+
+    func segments(of insight: Insight) async throws -> [InsightSegment] {
+        #if DEBUG
+        if Demo.on { return Demo.segments }
+        #endif
+        return try await backend.segments(of: insight)
+    }
+
+    private func loadMentions(key: String) async {
+        let scope = selectedSites, period = period
+        async let live = try? backend.live(sites: scope)
+        async let days = try? backend.mentionDays(sites: scope, period: period)
+        async let following = try? backend.mentionTerms()
+        async let history = try? backend.insightDays(sites: scope)
+        let (l, d, t, h) = await (live, days, following, history)
+        guard key == overviewKey else { return }
+        if let h { setInsights(h) }
+        if let l { online = l.activeVisitors }
+        if let d { mentionDays = d }
+        if let t { terms = t; termsLoaded = true }
+    }
+
+    /// The page shown in the web view, over whichever screen asked for it.
+    var page: OpenPage?
+    /// Why a page couldn't be opened.
+    var pageError: String?
+
+    func open(path: String, site: UUID? = nil) async {
+        let scope = selectedSites
+        var id = site ?? (scope.count == 1 ? scope[0].id : nil)
+        if id == nil {
+            do { id = try await backend.pageSite(sites: scope, path: path) } catch { pageError = Self.text(error); return }
+        }
+        guard let url = PageLink.url(domain: scope.first { $0.id == id }?.domain, path: path) else {
+            pageError = "Klout doesn't know this page's web address. Check the domain under Edit, on the site's page."
+            return
+        }
+        page = OpenPage(url: url)
+    }
+
+    // MARK: Posts on X
+
+    /// Phrases for the sites on screen.
+    var visibleTerms: [MentionTerm] { terms.filter { t in selectedSites.contains { $0.id == t.siteId } } }
+
+    func posts(day: String) async throws -> [Mention] {
+        #if DEBUG
+        if Demo.on { return mentionDays.first { $0.day == day }.map { Array(Demo.posts.prefix($0.count)) } ?? [] }
+        #endif
+        return try await backend.mentions(sites: selectedSites, day: day)
+    }
+
+    func loadTerms() async {
+        #if DEBUG
+        if Demo.on { return }
+        #endif
+        if let t = try? await backend.mentionTerms() { terms = t; termsLoaded = true }
+    }
+
+    func follow(_ term: String, site: UUID) async throws {
+        let id = try await backend.addMentionTerm(site: site, term: term)
+        await loadTerms()
+        Task {
+            searching.insert(id)
+            // A failed search is saved on the phrase and shown there.
+            try? await backend.findMentions(id)
+            searching.remove(id)
+            await loadMentions(key: overviewKey)
+        }
+    }
+
+    func unfollow(_ id: UUID) async throws {
+        try await backend.delete("klout_mention_terms", id: id)
+        terms.removeAll { $0.id == id }
+        await loadMentions(key: overviewKey)
     }
 
     // MARK: Rankings
 
     func loadRankings() async {
+        #if DEBUG
+        if Demo.on { (keywords, alerts, rankingsLoaded) = (Demo.keywords, Demo.alerts, true); return }
+        #endif
         do {
             async let k = backend.keywords()
             async let a = backend.alerts()
@@ -165,6 +300,9 @@ final class AppModel {
     }
 
     func deleteKeyword(_ id: UUID) async throws {
+        #if DEBUG
+        if Demo.on { return keywords.removeAll { $0.id == id } }
+        #endif
         try await backend.delete("klout_keywords", id: id)
         keywords.removeAll { $0.id == id }
         DiskCache.save(keywords, for: "keywords")

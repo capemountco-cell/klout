@@ -23,6 +23,23 @@ next to other apps that share that project.
   handle + PIN accounts already confirmed. Supabase gives the function its own
   service-role key, so that key never leaves Supabase.
 
+- `0006_klout_mentions.sql` and `functions/klout-mentions/`: posts on X. Searches
+  each phrase hourly through GetXAPI, using the first of the secrets
+  `KLOUT_GETXAPI_KEY`, `GETXAPI_KEY`, `TWITTER_GETXAPI_KEY` that has credit. Capped
+  at 300 calls a day per workspace and 1,000 in all ($0.001 each).
+- `0007_klout_live_feed.sql`: keeps page-speed readings out of the Live feed.
+- `0008_klout_open_pages.sql`: tells the app which site a page or error belongs to.
+
+- `0009_klout_site_visitors.sql`: visitors per site, for the cards on the overview.
+
+- `0010_klout_insights.sql`: daily history and the causes behind the insights.
+
+- `0011_klout_rank_compared.sql`: tells a first rank check from a keyword that just entered the top 100.
+
+- `0012_klout_rank_samples.sql`: each rank check asks Google several times, because its answers vary.
+
+- `0013_klout_last_ranked.sql`: the last position each keyword had, and when.
+
 All of it is already applied and deployed. The SQL lives outside
 `supabase/migrations` so Lovable never tries to run it against a Cloud database.
 

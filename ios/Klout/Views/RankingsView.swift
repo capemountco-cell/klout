@@ -1,91 +1,182 @@
-import Charts
 import SwiftUI
 
 struct RankingsView: View {
     @Environment(AppModel.self) private var model
     @State private var adding = false
+    /// Websites that are folded away, separated by spaces.
+    @AppStorage("closedDomains") private var closedDomains = ""
+    @AppStorage("rankOrder") private var order = RankOrder.rank
+    @State private var path: [Route] = []
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if model.sites.isEmpty {
-                    NoSitesView(title: "Track your Google rank", detail: "Add a website first, then the keywords you want to be found for.")
-                } else if model.keywords.isEmpty, model.rankingsLoaded {
-                    ContentUnavailableView {
-                        Label("Track your Google rank", systemImage: "list.number")
-                    } description: {
-                        Text("Pick a keyword and Klout checks your position every day, or every 3 hours for a new launch, then tells you when it moves.")
-                    } actions: {
-                        Button("Add a keyword") { adding = true }.buttonStyle(.borderedProminent).controlSize(.large)
-                    }
+        NavigationStack(path: $path) {
+            Screen(name: "Rankings", refresh: { await model.loadRankings() }) {
+                Headline("Rankings")
+            } actions: {
+                IconButton(icon: "plus", label: "Add keyword") { adding = true }
+            } content: {
+                if model.keywords.isEmpty, model.rankingsLoaded {
+                    Text("Pick a keyword and Klout checks your position every day, or every 3 hours for a new launch, then tells you when it moves.")
+                        .font(.subheadline).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
+                    Button("Add a keyword") { adding = true }.buttonStyle(BoxButton())
                 } else {
                     list
                 }
             }
-            .background(Theme.background)
-            .navigationTitle("Rankings")
-            .toolbar {
-                if !model.sites.isEmpty {
-                    Button { adding = true } label: { Label("Add keyword", systemImage: "plus") }
-                }
-            }
-            .navigationDestination(for: Keyword.ID.self) { KeywordView(id: $0) }
+            .navigationDestination(for: Route.self) { if case .keyword(let id) = $0 { KeywordView(id: id) } }
+            .onChange(of: model.homeTaps[AppTab.rankings.rawValue]) { _, _ in path = [] }
             .sheet(isPresented: $adding) { AddKeywordSheet() }
             .task { await model.loadRankings() }
-            .onReceive(NotificationCenter.default.publisher(for: NotificationHandler.opened)) { _ in Task { await model.loadRankings() } }
         }
     }
 
-    private var list: some View {
-        List {
-            if model.searchKeyMissing {
-                Notice(icon: "key", text: "Rank checks start once the Serper key is added on the server.")
-                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-            }
-            if let error = model.rankingsError {
-                Notice(icon: "exclamationmark.triangle", text: error).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-            }
-            Section {
-                if model.keywords.isEmpty { ProgressView().frame(maxWidth: .infinity) }
-                ForEach(model.keywords) { k in
-                    NavigationLink(value: k.id) { row(k) }.listRowBackground(Theme.card)
+    @ViewBuilder private var list: some View {
+        if model.searchKeyMissing { Notice(icon: "key.fill", text: "Rank checks start once the Serper key is added on the server.") }
+        if let error = model.rankingsError { Notice(icon: "exclamationmark.triangle.fill", text: error) }
+        if model.keywords.isEmpty { ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, minHeight: 200) }
+        let groups = KeywordGroup.make(model.keywords, by: order)
+        if model.keywords.count > 1 {
+            HStack(spacing: 8) {
+                Segments(options: RankOrder.allCases.map { .init(value: $0, label: $0.label) }, selection: Binding { order } set: { new in withAnimation(.snappy) { order = new } })
+                Spacer(minLength: 0)
+                if groups.count > 1 {
+                    let allClosed = groups.allSatisfy { closed.contains($0.domain) }
+                    Button { setClosed(allClosed ? [] : Set(groups.map(\.domain))) } label: { HeaderLink(allClosed ? "Open all" : "Close all") }
+                        .buttonStyle(PressableCard()).accessibilityIdentifier("toggleAll")
                 }
             }
-            if !model.alerts.isEmpty {
-                Section("Recent changes") {
-                    ForEach(model.alerts) { a in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(a.keyword.keyword).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
-                            Text(a.message).font(.subheadline).foregroundStyle(Theme.ink)
-                            Text(a.createdAt, format: .relative(presentation: .named)).font(.caption).foregroundStyle(Theme.secondary)
-                        }
-                        .listRowBackground(Theme.card)
-                    }
+            .padding(.trailing, 4)
+        }
+        ForEach(groups) { group($0) }
+    }
+
+    // MARK: Websites
+
+    private var closed: Set<String> { Set(closedDomains.split(separator: " ").map(String.init)) }
+    private func setClosed(_ domains: Set<String>) { withAnimation(.snappy) { closedDomains = domains.sorted().joined(separator: " ") } }
+
+    /// A website with its keywords. Tapping its name opens or closes it.
+    private func group(_ g: KeywordGroup) -> some View {
+        let open = !closed.contains(g.domain)
+        return VStack(spacing: 0) {
+            Button { setClosed(open ? closed.union([g.domain]) : closed.subtracting([g.domain])) } label: { header(g, open: open) }
+                .buttonStyle(PressableCard())
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(open ? "Open" : "Closed")
+                .accessibilityIdentifier("domain")
+            if open {
+                Hairline()
+                KeywordRows(keywords: g.keywords)
+            }
+        }
+        .panel(padding: 0)
+    }
+
+    private func header(_ g: KeywordGroup, open: Bool) -> some View {
+        HStack(spacing: 8) {
+            SiteIcon(domain: g.domain, name: g.domain, size: 24)
+            Text(g.domain).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
+            Chip("\(g.keywords.count)").accessibilityLabel(g.keywords.count == 1 ? "1 keyword" : "\(g.keywords.count) keywords")
+            Spacer(minLength: 8)
+            if g.rising > 0 { MoveMark(text: "\(g.rising) up", color: Theme.positive) }
+            if g.falling > 0 { MoveMark(text: "\(g.falling) down", color: Theme.negative) }
+            Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
+                .rotationEffect(.degrees(open ? 180 : 0)).frame(width: 14)
+        }
+        .cardRow(minHeight: 46)
+    }
+}
+
+/// Keywords one under the other, and what the bolt means.
+private struct KeywordRows: View {
+    let keywords: [Keyword]
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(keywords) { k in
+                // The country matters only when a phrase is tracked in several.
+                SwipeToDelete(id: k.id, name: k.keyword) { try await model.deleteKeyword(k.id) } content: {
+                    NavigationLink(value: Route.keyword(k.id)) { KeywordRow(keyword: k, showsCountry: keywords.contains { $0.id != k.id && $0.keyword == k.keyword }) }
+                        .buttonStyle(RowStyle())
+                        .accessibilityIdentifier("keywordRow")
                 }
             }
         }
-        .scrollContentBackground(.hidden)
-        .refreshable { await model.loadRankings() }
-    }
-
-    private func row(_ k: Keyword) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(k.keyword).font(.body.weight(.medium)).foregroundStyle(Theme.ink)
-                Text("\(k.domain) · \(k.country.uppercased())\(k.isBoosted() ? " · every 3 hours" : "")").font(.footnote).foregroundStyle(Theme.secondary)
+        .animation(.snappy, value: keywords.map(\.id))
+        .padding(.vertical, 4)
+        if keywords.contains(where: { $0.isBoosted() }) {
+            CardFooter {
+                Image(systemName: "bolt.fill").foregroundStyle(Theme.warning)
+                Text(keywords.allSatisfy { $0.isBoosted() } ? "Checked every 3 hours" : "Checked every 3 hours. Others daily.")
             }
-            Spacer()
+        }
+    }
+}
+
+struct KeywordRow: View {
+    let keyword: Keyword
+    var showsCountry = false
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let k = keyword
+        HStack(spacing: 10) {
+            Circle().fill(k.climb > 0 ? Theme.positive : k.climb < 0 ? Theme.negative : Theme.empty).frame(width: 7, height: 7).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 5) {
+                    Text(k.keyword).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink).lineLimit(1)
+                    if showsCountry { Text(k.country.uppercased()).quiet() }
+                    if k.isBoosted() { Image(systemName: "bolt.fill").font(.caption2).foregroundStyle(Theme.warning).accessibilityLabel("Every 3 hours") }
+                }
+                if let last = k.lastRanked { Text("Last \(last)").quiet().monospacedDigit().oneLine() }
+            }
+            Spacer(minLength: 4)
             if model.checking.contains(k.id) {
-                ProgressView()
+                ProgressView().tint(.white)
             } else {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(k.positionText).font(.title3.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.ink)
-                    ChangeLabel(keyword: k)
-                }
+                MovementBadge(keyword: k)
+                Chip(k.positionText).frame(minWidth: 46, alignment: .trailing).fixedSize()
             }
         }
-        .frame(minHeight: 48)
+        .cardRow()
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// One site's keywords, on its own page.
+struct GoogleSection: View {
+    let siteID: UUID
+    @Environment(AppModel.self) private var model
+    @State private var adding = false
+
+    var body: some View {
+        let mine = RankOrder.rank.sorted(model.keywords.filter { $0.siteId == siteID })
+        VStack(alignment: .leading, spacing: 10) {
+            if model.searchKeyMissing { Notice(icon: "key.fill", text: "Rank checks start once the Serper key is added on the server.") }
+            if let error = model.rankingsError { Notice(icon: "exclamationmark.triangle.fill", text: error) }
+            VStack(alignment: .leading, spacing: 0) {
+                CardHeader(title: "Keywords", count: mine.isEmpty ? nil : mine.count) {
+                    if let last = mine.compactMap(\.lastCheckedAt).max() { Text(last.formatted(.relative(presentation: .named))).quiet() }
+                }
+                if mine.isEmpty {
+                    Text("Pick something people search for. Klout checks where this site comes up in Google and tells you when it moves.").quiet().padding(14)
+                } else {
+                    KeywordRows(keywords: mine)
+                }
+                Hairline()
+                Button { adding = true } label: {
+                    HStack(spacing: 10) {
+                        Tile(icon: "plus")
+                        Text("Track a keyword").font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
+                    }
+                    .cardRow(minHeight: 48)
+                }
+                .buttonStyle(RowStyle())
+            }
+            .panel(padding: 0)
+        }
+        .sheet(isPresented: $adding) { AddKeywordSheet() }
+        .task { await model.loadRankings() }
     }
 }
 
@@ -93,22 +184,53 @@ extension Keyword {
     var positionText: String {
         lastPosition.map { "#\($0)" } ?? (lastCheckedAt == nil ? "–" : "\(Config.rankDepth)+")
     }
+
+    /// "#30 today at 4:57 PM", once it has dropped out.
+    var lastRanked: String? {
+        guard lastPosition == nil, let p = rankedPosition, let at = rankedAt else { return nil }
+        let time = at.formatted(date: .omitted, time: .shortened)
+        let day = Calendar.current.isDateInToday(at) ? "today" : Calendar.current.isDateInYesterday(at) ? "yesterday" : at.formatted(.dateTime.day().month(.abbreviated))
+        return "#\(p) \(day) at \(time)"
+    }
 }
 
-struct ChangeLabel: View {
+/// Which way a keyword went since the check before: an arrow, a number and a
+/// word, so it never depends on colour alone.
+struct MovementBadge: View {
     let keyword: Keyword
+
     var body: some View {
-        Group {
-            if let c = keyword.change, c != 0 {
-                Label("\(abs(c))", systemImage: c > 0 ? "arrow.up" : "arrow.down")
-                    .labelStyle(.titleAndIcon)
-                    .foregroundStyle(c > 0 ? Theme.accent : Theme.negative)
-                    .accessibilityLabel(c > 0 ? "Up \(c)" : "Down \(-c)")
-            } else {
-                Text(keyword.lastCheckedAt == nil ? "Not checked yet" : keyword.change == 0 ? "No change" : "").foregroundStyle(Theme.secondary)
-            }
+        let depth = Config.rankDepth
+        switch keyword.movement {
+        case .up(let n): badge("arrow.up", "\(n)", Theme.positive, "Up \(n), was #\(keyword.previousPosition ?? 0)")
+        case .down(let n): badge("arrow.down", "\(n)", Theme.negative, "Down \(n), was #\(keyword.previousPosition ?? 0)")
+        case .entered: badge("arrow.up", "New", Theme.positive, "Entered the top \(depth)")
+        case .left: badge("arrow.down", "Out", Theme.negative, "Left the top \(depth), was #\(keyword.previousPosition ?? 0)")
+        case .same: badge(nil, "Same", Theme.secondary, "No change")
+        case .outside: badge(nil, "Same", Theme.secondary, "Still outside the top \(depth)")
+        case .first: badge(nil, "First check", Theme.secondary, "First check, nothing to compare yet")
+        case .unchecked: badge(nil, "Not checked", Theme.secondary, "Not checked yet")
         }
-        .font(.caption.weight(.medium)).monospacedDigit()
+    }
+
+    private func badge(_ icon: String?, _ text: String, _ color: Color, _ spoken: String) -> some View {
+        MoveMark(icon: icon, text: text, color: color)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spoken)
+    }
+}
+
+/// An arrow and a number.
+struct MoveMark: View {
+    var icon: String?
+    let text: String
+    let color: Color
+    var body: some View {
+        HStack(spacing: 2) {
+            if let icon { Image(systemName: icon).font(.caption2.weight(.bold)) }
+            Text(text)
+        }
+        .font(.footnote.weight(.medium)).monospacedDigit().foregroundStyle(color).lineLimit(1).fixedSize()
     }
 }
 
@@ -125,12 +247,17 @@ struct KeywordView: View {
     var body: some View {
         ScrollView {
             if let k = model.keywords.first(where: { $0.id == id }) {
-                VStack(alignment: .leading, spacing: 16) { content(k) }.padding(16)
+                VStack(alignment: .leading, spacing: 10) { content(k) }.padding(.horizontal, Theme.gutter).padding(.top, 6).padding(.bottom, 16)
             }
         }
-        .background(Theme.background)
-        .navigationTitle(model.keywords.first { $0.id == id }?.keyword ?? "Keyword")
-        .navigationBarTitleDisplayMode(.inline)
+        .detailPage(model.keywords.first { $0.id == id }?.keyword ?? "Keyword")
+        .toolbar {
+            let last = model.keywords.first { $0.id == id }?.lastCheckedAt
+            let recent = last.map { Date().timeIntervalSince($0) < 15 * 60 } == true
+            Button(model.checking.contains(id) ? "Checking…" : recent ? "Checked" : "Check now") { Task { await model.check(id) } }
+                .buttonStyle(BoxButton())
+                .disabled(model.checking.contains(id) || recent)
+        }
         .task(id: model.keywords.first { $0.id == id }?.lastCheckedAt) {
             do { history = try await Backend.shared.history(id); loaded = true } catch {
                 if !Task.isCancelled { self.error = AppModel.text(error) }
@@ -140,152 +267,195 @@ struct KeywordView: View {
     }
 
     @ViewBuilder private func content(_ k: Keyword) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(k.positionText).font(.system(size: 48, weight: .semibold)).monospacedDigit().foregroundStyle(Theme.ink)
-                Text(k.lastPosition == nil && k.lastCheckedAt != nil ? "Not in Google's top \(Config.rankDepth)" : "Google position")
-                    .font(.subheadline).foregroundStyle(Theme.secondary)
-            }
-            Spacer()
-            VStack(alignment: .trailing, spacing: 4) {
-                ChangeLabel(keyword: k)
-                if let best = k.bestPosition { Text("Best #\(best)").font(.footnote).monospacedDigit().foregroundStyle(Theme.secondary) }
-            }
-        }
-        .card()
+        if model.searchKeyMissing { Notice(icon: "key.fill", text: "Rank checks start once the Serper key is added on the server.") }
+        if let e = k.lastError { Notice(icon: "exclamationmark.triangle.fill", text: "The last check failed: \(e). Klout will try again within the hour.") }
 
-        if model.searchKeyMissing { Notice(icon: "key", text: "Rank checks start once the Serper key is added on the server.") }
-        if let e = k.lastError { Notice(icon: "exclamationmark.triangle", text: "The last check failed: \(e). Klout will try again within the hour.") }
-
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("History")
-            if history.contains(where: { $0.position != nil }) {
-                RankChart(checks: history)
-            } else {
-                Text(loaded ? "Positions are plotted here as Klout checks them." : "Loading…")
-                    .font(.subheadline).foregroundStyle(Theme.secondary)
+        let ranked = history.filter { $0.position != nil }.count
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                SiteIcon(domain: k.domain, name: k.domain, size: 24)
+                Text(k.domain).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.ink).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 8)
+                Text("\(k.country.uppercased()), \(Locale.current.localizedString(forLanguageCode: k.language) ?? k.language)").quiet().lineLimit(1)
             }
-        }
-        .card()
-
-        VStack(alignment: .leading, spacing: 6) {
-            Toggle(isOn: Binding(get: { k.isBoosted() }, set: { on in
-                boosting = true
-                Task {
-                    defer { boosting = false }
-                    do { try await model.setBoost(id, on) } catch { self.error = AppModel.text(error) }
+            .padding(.horizontal, 14).frame(minHeight: 44)
+            Hairline()
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                    Text(k.positionText).font(.title.weight(.medium)).tracking(-0.5).monospacedDigit().foregroundStyle(Theme.ink).fixedSize()
+                        .accessibilityLabel("Google position \(k.positionText)")
+                    MovementBadge(keyword: k)
+                    Spacer(minLength: 8)
+                    if let best = k.bestPosition { Text("Best #\(best)").quiet().monospacedDigit() }
                 }
-            })) {
-                Text("Check every 3 hours").fontWeight(.medium).foregroundStyle(Theme.ink)
+                if k.lastPosition == nil, k.lastCheckedAt != nil {
+                    Text("Not in Google's top \(Config.rankDepth) right now." + (k.lastRanked.map { " Last ranked \($0)." } ?? "")).quiet()
+                        .accessibilityIdentifier("lastRanked")
+                }
+                if let a = k.agreement { Text(a).quiet() }
+                if ranked > 0 { RankChart(checks: history).padding(.top, 2) }
             }
-            .frame(minHeight: 44).disabled(boosting).accessibilityIdentifier("boost")
-            Text(k.isBoosted() ? "Until \(k.boostUntil!.formatted(.dateTime.weekday(.wide).hour().minute())), then once a day."
-                               : "For newly launched sites. Runs for 72 hours, then goes back to once a day.")
-                .font(.footnote).foregroundStyle(Theme.secondary)
-            Text("Uses up to 80 Serper credits a day.").font(.footnote).foregroundStyle(Theme.secondary)
+            .padding(14)
+            CardFooter {
+                Text(ranked > 0 ? "Higher is closer to #1. Out means not found." : k.lastCheckedAt.map { "Checked \($0.formatted(.relative(presentation: .named)))" } ?? "Not checked yet")
+            }
         }
-        .card()
+        .panel(padding: 0)
 
         VStack(alignment: .leading, spacing: 0) {
-            line("Website", k.domain)
-            Divider()
-            line("Country", Locale.current.localizedString(forRegionCode: k.country.uppercased()) ?? k.country.uppercased())
-            Divider()
-            line("Language", Locale.current.localizedString(forLanguageCode: k.language) ?? k.language)
-            Divider()
-            line("Last checked", k.lastCheckedAt?.formatted(.relative(presentation: .named)) ?? "Not yet")
-            if let link = k.lastUrl.flatMap(URL.init), ["http", "https"].contains(link.scheme) {
-                Divider()
-                Link(destination: link) {
-                    HStack { Text("Open ranking page"); Spacer(); Image(systemName: "arrow.up.right") }.frame(minHeight: 48)
+            CardHeader(title: "History", count: history.isEmpty ? nil : history.count) {
+                if history.count > 6 {
+                    NavigationLink { AllChecks(checks: history) } label: { HeaderLink("View all") }.buttonStyle(PressableCard()).accessibilityIdentifier("allChecks")
                 }
             }
-            Divider()
-            Stepper(value: Binding(get: { k.alertThreshold }, set: { v in
-                Task { do { try await model.setThreshold(id, v) } catch { self.error = AppModel.text(error) } }
-            }), in: 1...30) {
-                Text("Alert me at \(k.alertThreshold) \(k.alertThreshold == 1 ? "place" : "places")").foregroundStyle(Theme.ink)
+            if history.isEmpty {
+                Text(loaded ? "Every check is listed here with its time." : "Loading…").quiet().cardRow()
+            } else {
+                RankTimeline(days: RankDay.newest(6, of: history)).padding(.vertical, 4)
+                CardFooter { Text("Ranked in \(ranked) of \(history.count) \(history.count == 1 ? "check" : "checks")") }
             }
-            .frame(minHeight: 48)
         }
-        .card(padding: 14)
-        Text("You're also told when this keyword enters or leaves the top 10, or the top \(Config.rankDepth).")
-            .font(.footnote).foregroundStyle(Theme.secondary)
+        .panel(padding: 0)
 
-        Button(model.checking.contains(id) ? "Checking Google…" : "Check now") { Task { await model.check(id) } }
-            .buttonStyle(PrimaryButton())
-            .disabled(model.checking.contains(id) || k.lastCheckedAt.map { Date().timeIntervalSince($0) < 15 * 60 } == true)
+        VStack(alignment: .leading, spacing: 0) {
+            CardHeader(title: "Checks and alerts")
+            VStack(spacing: 0) {
+                Toggle(isOn: Binding(get: { k.isBoosted() }, set: { on in
+                    boosting = true
+                    Task {
+                        defer { boosting = false }
+                        do { try await model.setBoost(id, on) } catch { self.error = AppModel.text(error) }
+                    }
+                })) { Text("Every 3 hours") }
+                    .toggleStyle(SwitchRow(icon: "bolt.fill", color: Theme.warning, detail: "For new launches. Lasts 72 hours."))
+                    .disabled(boosting).accessibilityIdentifier("boost")
+                AlertStepper(value: Binding(get: { k.alertThreshold }, set: { v in
+                    Task { do { try await model.setThreshold(id, v) } catch { self.error = AppModel.text(error) } }
+                }))
+            }
+            .padding(.vertical, 4)
+            CardFooter {
+                Text(k.isBoosted() ? "Until \(k.boostUntil!.formatted(.dateTime.weekday(.wide).hour().minute())), then once a day."
+                                   : "Every 3 hours uses 50 to 120 Serper credits a day.")
+            }
+        }
+        .panel(padding: 0)
 
-        Button("Stop tracking", role: .destructive) { confirming = true }
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .confirmationDialog("Stop tracking “\(k.keyword)”?", isPresented: $confirming, titleVisibility: .visible) {
-                Button("Stop tracking", role: .destructive) {
-                    Task { do { try await model.deleteKeyword(id); dismiss() } catch { self.error = AppModel.text(error) } }
-                }
-            } message: { Text("Its history is deleted too.") }
-    }
-
-    private func line(_ label: String, _ value: String) -> some View {
         HStack {
-            Text(label).foregroundStyle(Theme.secondary)
-            Spacer()
-            Text(value).foregroundStyle(Theme.ink).multilineTextAlignment(.trailing)
+            if let link = k.lastUrl.flatMap(URL.init), ["http", "https"].contains(link.scheme) {
+                Button { model.page = OpenPage(url: link) } label: { Label("Open page", systemImage: "arrow.up.right") }.buttonStyle(BoxButton(kind: .secondary))
+            }
+            Spacer(minLength: 8)
+            Button(role: .destructive) { confirming = true } label: { Label("Stop tracking", systemImage: "trash") }
+                .buttonStyle(BoxButton(kind: .danger))
+                .confirmationDialog("Stop tracking “\(k.keyword)”?", isPresented: $confirming, titleVisibility: .visible) {
+                    Button("Stop tracking", role: .destructive) {
+                        Task { do { try await model.deleteKeyword(id); dismiss() } catch { self.error = AppModel.text(error) } }
+                    }
+                } message: { Text("Its history is deleted too.") }
         }
-        .frame(minHeight: 48)
-        .accessibilityElement(children: .combine)
     }
 }
 
-/// Position over time, with #1 at the top. Checks off the list leave a gap.
-private struct RankChart: View {
-    let checks: [RankCheck]
-    @State private var selected: Date?
-
-    private struct Item: Identifiable { let id: Int; let date: Date; let position: Int; let run: Int }
-    private var items: [Item] {
-        var run = 0
-        var out: [Item] = []
-        for c in checks {
-            if let p = c.position { out.append(Item(id: c.id, date: c.checkedAt, position: p, run: run)) } else { run += 1 }
-        }
-        return out
-    }
+/// Every check with its hour: where the site was, or that it wasn't there.
+private struct RankTimeline: View {
+    let days: [RankDay]
 
     var body: some View {
-        let items = items
-        // Several checks a day need the time as well as the date.
-        let short = zip(items, items.dropFirst()).contains { Calendar.current.isDate($0.date, inSameDayAs: $1.date) }
-        let worst = max(items.map(\.position).max() ?? 10, 10)
-        let picked = selected.flatMap { s in items.min { abs($0.date.timeIntervalSince(s)) < abs($1.date.timeIntervalSince(s)) } }
-        VStack(alignment: .leading, spacing: 8) {
-            Text(picked.map { "\($0.date.formatted(short ? .dateTime.day().month(.abbreviated).hour().minute() : .dateTime.day().month(.abbreviated))): #\($0.position)" } ?? "Higher is better")
-                .font(.subheadline).monospacedDigit().foregroundStyle(Theme.secondary)
-            Chart {
-                ForEach(items) { i in
-                    // Negated so that #1 sits at the top.
-                    LineMark(x: .value("Day", i.date), y: .value("Position", -i.position), series: .value("Run", i.run))
-                        .foregroundStyle(Theme.accent).lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                    if items.count <= 14 || picked?.id == i.id {
-                        PointMark(x: .value("Day", i.date), y: .value("Position", -i.position)).foregroundStyle(Theme.accent).symbolSize(50)
-                    }
-                }
-            }
-            .chartYScale(domain: Double(-worst) * 1.05 ... 0)
-            .chartXSelection(value: $selected)
-            .chartYAxis {
-                AxisMarks(values: worst <= 10 ? [-1, -5, -10] : worst <= 30 ? [-1, -10, -20, -30] : [-1, -25, -50, -75, -100]) { v in
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(Theme.hairline)
-                    AxisValueLabel { if let n = v.as(Int.self) { Text("#\(-n)").foregroundStyle(Theme.secondary) } }
-                }
-            }
-            .chartXAxis {
-                AxisMarks(preset: .aligned, values: .automatic(desiredCount: 3)) { _ in
-                    AxisValueLabel(format: .dateTime.day().month(.abbreviated)).foregroundStyle(Theme.secondary)
-                }
-            }
-            .frame(height: 180)
+        VStack(spacing: 0) {
+            ForEach(days) { d in ForEach(d.checks) { row($0, Self.title(d.day)) } }
         }
     }
+
+    private func row(_ c: RankCheck, _ day: String) -> some View {
+        HStack(spacing: 10) {
+            Circle().fill(c.position == nil ? Theme.empty : Theme.people).frame(width: 7, height: 7)
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text(c.checkedAt.formatted(date: .omitted, time: .shortened)).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
+                if let seen = c.seenIn, let all = c.searches, seen > 0 { Text("\(day), in \(seen) of \(all) searches").quiet() } else { Text(day).quiet() }
+            }
+            .lineLimit(1)
+            Spacer(minLength: 8)
+            if let p = c.position { Chip("#\(p)") } else { Text("Not found").quiet() }
+        }
+        .monospacedDigit().cardRow(minHeight: 40)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("check")
+    }
+
+    static func title(_ day: Date) -> String {
+        Calendar.current.isDateInToday(day) ? "today" : Calendar.current.isDateInYesterday(day) ? "yesterday" : day.formatted(.dateTime.day().month(.abbreviated))
+    }
+}
+
+private struct AllChecks: View {
+    let checks: [RankCheck]
+    var body: some View {
+        ScrollView {
+            RankTimeline(days: RankDay.make(checks)).padding(.vertical, 4).panel(padding: 0).padding(Theme.gutter)
+        }
+        .detailPage("All checks")
+    }
+}
+
+/// A point per check, #1 at the top. The line breaks where the site wasn't found.
+private struct RankChart: View {
+    let checks: [RankCheck]
+    @State private var picked: Int?
+    private let gutter: CGFloat = 38
+
+    var body: some View {
+        let shown = Array(checks.suffix(30)), index = min(picked ?? shown.count - 1, shown.count - 1)
+        let ranks = Plot.ranks(shown.compactMap(\.position))
+        VStack(alignment: .leading, spacing: 4) {
+            Canvas { context, size in
+                let width = size.width - gutter, top: CGFloat = 12, room: CGFloat = 100, out: CGFloat = 134
+                for r in ranks {
+                    let y = top + CGFloat(Plot.depth(r, in: ranks)) * room
+                    LineDrawing.rule(to: width, y: y, in: context)
+                    LineDrawing.mark("#\(r)", y: y, in: context, width: size.width)
+                }
+                LineDrawing.mark("Out", y: out, in: context, width: size.width)
+                let x = { (i: Int) in LineDrawing.x(i, of: shown.count, in: width) }
+                LineDrawing.cursor(x(index), height: out + 6, in: context)
+
+                let found = shown.enumerated().compactMap { i, c in c.position.map { (i: i, at: CGPoint(x: x(i), y: top + CGFloat(Plot.depth($0, in: ranks)) * room)) } }
+                var run: [CGPoint] = []
+                for (n, f) in found.enumerated() {
+                    if n > 0, found[n - 1].i != f.i - 1 {
+                        context.stroke(LineDrawing.curve(run), with: .color(Theme.people), style: LineDrawing.style(2))
+                        context.stroke(LineDrawing.curve([found[n - 1].at, f.at]), with: .color(Theme.muted), style: LineDrawing.style(1.5, dash: [1, 4]))
+                        run = []
+                    }
+                    run.append(f.at)
+                }
+                context.stroke(LineDrawing.curve(run), with: .color(Theme.people), style: LineDrawing.style(2))
+                for f in found { LineDrawing.dot(f.at, radius: f.i == index ? 4.5 : 3, color: Theme.people, in: context) }
+                for (i, c) in shown.enumerated() where c.position == nil {
+                    let r: CGFloat = i == index ? 4 : 3, ring = Path(ellipseIn: CGRect(x: x(i) - r, y: out - r, width: r * 2, height: r * 2))
+                    context.fill(ring, with: .color(Theme.cardBottom))
+                    context.stroke(ring, with: .color(i == index ? Theme.ink : Theme.secondary), lineWidth: 1.5)
+                }
+            }
+            .frame(height: 142)
+            .overlay { PlotTouch { x, _ in picked = Plot.index(at: x, count: shown.count) }.padding(.trailing, gutter) }
+            .accessibilityElement()
+            .accessibilityLabel("Position at each check. Higher is closer to number 1.")
+            .accessibilityValue("\(Self.when(shown[index].checkedAt)): \(Self.place(shown[index]))")
+            .accessibilityAdjustableAction { picked = max(0, min(index + ($0 == .increment ? 1 : -1), shown.count - 1)) }
+            .accessibilityIdentifier("rankChart")
+            HStack {
+                Text(Self.when(shown[index].checkedAt))
+                Spacer(minLength: 8)
+                Text(Self.place(shown[index])).foregroundStyle(Theme.ink)
+            }
+            .font(.footnote).monospacedDigit().foregroundStyle(Theme.secondary).accessibilityHidden(true)
+        }
+        .sensoryFeedback(.selection, trigger: picked)
+    }
+
+    private static func when(_ d: Date) -> String { d.formatted(.dateTime.day().month(.abbreviated).hour().minute()) }
+    private static func place(_ c: RankCheck) -> String { c.position.map { "#\($0)" } ?? "Not found" }
 }
 
 struct AddKeywordSheet: View {
@@ -300,57 +470,47 @@ struct AddKeywordSheet: View {
     @State private var busy = false
     @State private var error: String?
 
-    private static let countries: [(code: String, name: String)] = Locale.Region.isoRegions
+    private static let countries: [(value: String, label: String)] = Locale.Region.isoRegions
         .filter { $0.identifier.count == 2 && $0.subRegions.isEmpty }
         .compactMap { r in Locale.current.localizedString(forRegionCode: r.identifier).map { (r.identifier.lowercased(), $0) } }
-        .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
-    private static let languages = ["ar", "da", "de", "en", "es", "fi", "fr", "hi", "id", "it", "ja", "ko", "nl", "no", "pl", "pt", "ru", "sv", "th", "tr", "uk", "vi", "zh"]
+        .sorted { $0.label.localizedCompare($1.label) == .orderedAscending }
+    private static let languages: [(value: String, label: String)] = ["ar", "da", "de", "en", "es", "fi", "fr", "hi", "id", "it", "ja", "ko", "nl", "no", "pl", "pt", "ru", "sv", "th", "tr", "uk", "vi", "zh"]
+        .map { ($0, Locale.current.localizedString(forLanguageCode: $0) ?? $0) }
 
     private var site: Site? { model.sites.first { $0.id == siteID } }
     private var domain: String? { site?.domain.flatMap(Host.normalize) }
     private var trimmed: String { keyword.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Keyword, e.g. xtube", text: $keyword)
-                        .textInputAutocapitalization(.never).submitLabel(.done).accessibilityIdentifier("keyword")
-                    Picker("Website", selection: $siteID) {
-                        ForEach(model.sites) { Text($0.name).tag(UUID?.some($0.id)) }
-                    }
-                } footer: {
-                    if site != nil, domain == nil { Text("This site has no domain. Add one on its page first.") }
-                }
-                Section("Search from") {
-                    Picker("Country", selection: $country) { ForEach(Self.countries, id: \.code) { Text($0.name).tag($0.code) } }
-                        .pickerStyle(.navigationLink)
-                    Picker("Language", selection: $language) {
-                        ForEach(Self.languages, id: \.self) { Text(Locale.current.localizedString(forLanguageCode: $0) ?? $0).tag($0) }
-                    }
-                }
-                Section {
-                    Stepper("Alert me at \(threshold) \(threshold == 1 ? "place" : "places")", value: $threshold, in: 1...30)
-                } footer: { Text("Small moves happen every day. 3 places keeps the noise down.") }
-                Section {
-                    Toggle("Check every 3 hours", isOn: $boost).accessibilityIdentifier("boostNew")
-                } footer: { Text("For newly launched sites. Runs for 72 hours, then goes back to once a day. Uses up to 80 Serper credits a day.") }
+        FormSheet(title: "Track a keyword", action: "Start", enabled: !trimmed.isEmpty && trimmed.count <= 120 && domain != nil, busy: busy, submit: save) {
+            VStack(spacing: 0) {
+                FieldRow(label: "Search term", prompt: "xtube", text: $keyword, id: "keyword")
+                    .textInputAutocapitalization(.never).submitLabel(.done)
+                PickRow(label: "Website", options: model.sites.map { (UUID?.some($0.id), $0.name) }, selection: $siteID)
+                PickRow(label: "Country", options: Self.countries, selection: $country)
+                PickRow(label: "Language", options: Self.languages, selection: $language)
             }
-            .navigationTitle("Add keyword").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") { save() }.disabled(busy || trimmed.isEmpty || trimmed.count > 120 || domain == nil)
+            .padding(.vertical, 6)
+            .panel(padding: 0)
+            if site != nil, domain == nil { Notice(icon: "globe", text: "This site has no domain. Add one with Edit, on its page.") }
+            VStack(spacing: 0) {
+                CardHeader(title: "Checks and alerts")
+                VStack(spacing: 0) {
+                    Toggle(isOn: $boost) { Text("Every 3 hours") }
+                        .toggleStyle(SwitchRow(icon: "bolt.fill", color: Theme.warning, detail: "For new launches. Lasts 72 hours.")).accessibilityIdentifier("boostNew")
+                    AlertStepper(value: $threshold)
                 }
+                .padding(.vertical, 4)
+                CardFooter { Text("Every 3 hours uses 50 to 120 Serper credits a day.") }
             }
-            .onAppear {
-                siteID = siteID ?? model.siteID ?? model.sites.first?.id
-                if !Self.languages.contains(language) { language = "en" }
-                if !Self.countries.contains(where: { $0.code == country }) { country = "us" }
-            }
-            .errorAlert($error)
-            .interactiveDismissDisabled(busy)
+            .panel(padding: 0)
         }
+        .onAppear {
+            siteID = siteID ?? model.siteID ?? model.sites.first?.id
+            if !Self.languages.contains(where: { $0.value == language }) { language = "en" }
+            if !Self.countries.contains(where: { $0.value == country }) { country = "us" }
+        }
+        .errorAlert($error)
     }
 
     private func save() {

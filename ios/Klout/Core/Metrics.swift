@@ -87,6 +87,24 @@ enum Series {
     }
 }
 
+struct SiteFigures: Codable, Identifiable {
+    let siteId: UUID
+    let points: [DailyPoint]
+    let current: Summary
+    let previous: Summary
+    var id: UUID { siteId }
+
+    /// Splits each site's days into this period and the one before. Busiest first.
+    static func split(_ series: [SiteSeries], from first: String, visitors: [UUID: Int], before: [UUID: Int]) -> [SiteFigures] {
+        series.map { s in
+            let now = s.series.filter { $0.day >= first }
+            return SiteFigures(siteId: s.siteId, points: now, current: Summary(points: now, visitors: visitors[s.siteId] ?? 0),
+                               previous: Summary(points: s.series.filter { $0.day < first }, visitors: before[s.siteId] ?? 0))
+        }
+        .sorted { ($0.current.visitors, $1.siteId.uuidString) > ($1.current.visitors, $0.siteId.uuidString) }
+    }
+}
+
 struct Overview: Codable {
     var points: [DailyPoint]
     var current: Summary
@@ -97,4 +115,8 @@ struct Overview: Codable {
     /// True when some sites use another currency and are left out of revenue.
     var mixedCurrency: Bool
     var loadedAt: Date
+    /// The equally long window before, day by day.
+    var before: [DailyPoint]? = nil
+    /// Each site by itself, when several are shown together.
+    var sites: [SiteFigures]? = nil
 }
