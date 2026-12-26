@@ -40,6 +40,8 @@ next to other apps that share that project.
 
 - `0013_klout_last_ranked.sql`: the last position each keyword had, and when.
 
+- `0014_klout_local_days.sql`: days follow the viewer's time zone, and one day can be read by the hour.
+
 All of it is already applied and deployed. The SQL lives outside
 `supabase/migrations` so Lovable never tries to run it against a Cloud database.
 

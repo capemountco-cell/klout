@@ -105,7 +105,7 @@ struct VisitorCalendar {
 
     /// `firstWeekday` is 1 for Sunday, as in Calendar.
     init(days: [(day: String, visitors: Int)], today: Date, firstWeekday: Int) {
-        let calendar = Period.utc, end = calendar.startOfDay(for: today)
+        let calendar = Period.calendar, end = calendar.startOfDay(for: today)
         let from = calendar.date(byAdding: .day, value: -(Self.window - 1), to: end)!
         let visitors = Dictionary(days.map { ($0.day, $0.visitors) }) { $1 }
         let current = calendar.dateInterval(of: .month, for: end)!.start

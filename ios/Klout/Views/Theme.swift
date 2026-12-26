@@ -343,15 +343,20 @@ struct MenuLabel: View {
     }
 }
 
-/// How many days the figures cover.
+extension Period {
+    var name: String { isDay ? short : "Last \(days) days" }
+    var short: String { self == .today ? "Today" : self == .yesterday ? "Yesterday" : "\(days) days" }
+}
+
+/// Which days the figures cover.
 struct PeriodMenu: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         @Bindable var model = model
         Menu {
-            Picker("Period", selection: $model.period) { ForEach(Period.allCases, id: \.self) { Text("Last \($0.rawValue) days").tag($0) } }
-        } label: { MenuLabel("\(model.period.rawValue) days") }
-            .accessibilityLabel("Period, last \(model.period.rawValue) days")
+            Picker("Period", selection: $model.period) { ForEach(Period.allCases, id: \.self) { Text($0.name).tag($0) } }
+        } label: { MenuLabel(model.period.short) }
+            .accessibilityLabel("Period, \(model.period.name.lowercased())")
     }
 }
 

@@ -261,6 +261,42 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["rankChart"].firstMatch.waitForExistence(timeout: 10))
     }
 
+    func testTodayAndYesterday() {
+        app.launchArguments = ["-demo", "-metric", "visitors"]
+        app.launch()
+        let chart = openSite(), menu = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Period'")).firstMatch
+        menu.tap()
+        XCTAssertTrue(app.buttons["Yesterday"].waitForExistence(timeout: 5))
+        shot("demo-27-period-menu")
+        app.buttons["Yesterday"].tap()
+        XCTAssertTrue(app.buttons["Previous hour"].waitForExistence(timeout: 10), "one day is charted by the hour")
+        XCTAssertEqual(chart.label, "Visitors and revenue by hour")
+        XCTAssertEqual(menu.label, "Period, yesterday")
+        let picked = app.descendants(matching: .any)["pickedDay"].firstMatch
+        let last = picked.label
+        app.buttons["Previous hour"].tap()
+        XCTAssertNotEqual(picked.label, last)
+        shot("demo-28-yesterday")
+        checkTargets("Yesterday")
+
+        menu.tap()
+        app.buttons["Today"].tap()
+        let today = NSPredicate(format: "label == 'Period, today'")
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: today, evaluatedWith: menu)], timeout: 10), .completed)
+        XCTAssertFalse(app.buttons["Next hour"].isEnabled, "it ends at this hour")
+        XCTAssertNotEqual(picked.label, last)
+        shot("demo-29-today")
+
+        // The list of sites has the same menu.
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["siteRow"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertEqual(menu.label, "Period, today")
+        shot("demo-30-sites-today")
+        // Later tests start from the usual period.
+        menu.tap()
+        app.buttons["Last 30 days"].tap()
+    }
+
     func testVisitorCalendar() {
         app.launchArguments = ["-demo", "-metric", "visitors", "-period", "30"]
         app.launch()

@@ -11,6 +11,10 @@ struct TrendCard<Metrics: View>: View {
 
     private var days: [String] { overview.points.map(\.day) }
     private var index: Int { min(picked ?? days.count - 1, days.count - 1) }
+    /// The picked hour's day, or the picked day itself.
+    private var day: String { String(days[index].prefix(10)) }
+    private var hourly: Bool { days.first.map(Period.isHour) ?? false }
+    private var unit: String { hourly ? "hour" : "day" }
     private var people: Metric { metric.isMoney ? .visitors : metric }
     private var money: Metric? {
         metric.isMoney ? metric : overview.points.contains { $0.revenueMinor > 0 } ? .revenue : nil
@@ -29,8 +33,8 @@ struct TrendCard<Metrics: View>: View {
                 }
             }
             .panel(padding: 0)
-            if !days.isEmpty, let posts = mentions.first(where: { $0.day == days[index] })?.count, posts > 0 {
-                PostsCard(day: days[index], isToday: index == days.count - 1, count: posts)
+            if !days.isEmpty, let posts = mentions.first(where: { $0.day == day })?.count, posts > 0 {
+                PostsCard(day: day, isToday: day == Period.day(Date()), count: posts)
             }
         }
         .sensoryFeedback(.selection, trigger: picked)
@@ -39,7 +43,7 @@ struct TrendCard<Metrics: View>: View {
     private var chart: some View {
         DayLines(people: series(people), money: money.map(series), days: days, markers: ChartDays.markers(mentions, in: days), index: index, pick: pick)
             .accessibilityElement()
-            .accessibilityLabel(money.map { "\(people.label) and \($0.label.lowercased()) by day" } ?? "\(people.label) by day")
+            .accessibilityLabel(money.map { "\(people.label) and \($0.label.lowercased()) by \(unit)" } ?? "\(people.label) by \(unit)")
             .accessibilityValue("\(DayName.long(days[index])): \(value(people)) \(people.label.lowercased())" + (money.map { ", \(value($0)) \($0.label.lowercased())" } ?? ""))
             .accessibilityAdjustableAction { pick(index + ($0 == .increment ? 1 : -1), exact: true) }
             .accessibilityIdentifier("chart")
@@ -52,12 +56,12 @@ struct TrendCard<Metrics: View>: View {
             if let money { figure(money) }
             Spacer(minLength: 0)
             HStack(spacing: 0) {
-                ArrowButton(icon: "chevron.left", label: "Previous day") { picked = index - 1 }.disabled(index == 0)
-                Text(index == days.count - 1 ? "Today" : Period.date(days[index])?.formatted(DayLines.date) ?? "")
+                ArrowButton(icon: "chevron.left", label: "Previous \(unit)") { picked = index - 1 }.disabled(index == 0)
+                Text(DayName.short(days[index], last: index == days.count - 1))
                     .font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink).oneLine().frame(minWidth: 52)
                     .accessibilityLabel(DayName.long(days[index]))
                     .accessibilityIdentifier("pickedDay")
-                ArrowButton(icon: "chevron.right", label: "Next day") { picked = index + 1 }.disabled(index == days.count - 1)
+                ArrowButton(icon: "chevron.right", label: "Next \(unit)") { picked = index + 1 }.disabled(index == days.count - 1)
             }
             .layoutPriority(1)
         }
@@ -94,10 +98,16 @@ extension Metric {
 }
 
 enum DayName {
+    /// "Today", "Now", "24 Dec" or "2 PM". `last` is the newest one there is.
+    static func short(_ day: String, last: Bool, week: Bool = false) -> String {
+        guard let date = Period.date(day) else { return "" }
+        if Period.isHour(day) { return last && day == Period.hour(Date()) ? "Now" : date.formatted(.dateTime.hour()) }
+        return last ? "Today" : date.formatted(week ? Date.FormatStyle.dateTime.weekday(.abbreviated) : DayLines.date)
+    }
+
     static func long(_ day: String) -> String {
-        var s = Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide)
-        s.timeZone = Period.utc.timeZone
-        return Period.date(day)?.formatted(s) ?? day
+        let s = Date.FormatStyle.dateTime.weekday(.wide).day().month(.wide)
+        return Period.date(day)?.formatted(Period.isHour(day) ? s.hour() : s) ?? day
     }
 }
 

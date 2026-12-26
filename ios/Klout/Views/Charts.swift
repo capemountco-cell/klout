@@ -83,7 +83,7 @@ struct DaySeries {
     let label: (Double) -> String
 }
 
-/// Every day of the period: people on top, money in its own strip below, one picked day through both.
+/// Every day of the period, or every hour of one day: people on top, money in its own strip below, one picked day through both.
 /// The two never share a scale.
 struct DayLines: View {
     let people: DaySeries
@@ -102,16 +102,7 @@ struct DayLines: View {
     private var base: CGFloat { top + room }
     private var bottom: CGFloat { money == nil ? base : base + 16 + strip }
 
-    static let date: Date.FormatStyle = {
-        var s = Date.FormatStyle.dateTime.day().month(.abbreviated)
-        s.timeZone = Period.utc.timeZone
-        return s
-    }()
-    private static let weekday: Date.FormatStyle = {
-        var s = Date.FormatStyle.dateTime.weekday(.abbreviated)
-        s.timeZone = Period.utc.timeZone
-        return s
-    }()
+    static let date = Date.FormatStyle.dateTime.day().month(.abbreviated)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -171,15 +162,15 @@ struct DayLines: View {
         HStack(spacing: 0) {
             if days.count <= 7 {
                 ForEach(Array(days.enumerated()), id: \.offset) { i, d in
-                    Text(i == days.count - 1 ? "Today" : Period.date(d)?.formatted(Self.weekday) ?? "").foregroundStyle(i == index ? Theme.ink : Theme.secondary)
+                    Text(DayName.short(d, last: i == days.count - 1, week: true)).foregroundStyle(i == index ? Theme.ink : Theme.secondary)
                         .oneLine().frame(maxWidth: .infinity)
                 }
             } else {
-                Text(Period.date(days[0])?.formatted(Self.date) ?? "")
+                Text(DayName.short(days[0], last: false))
                 Spacer(minLength: 4)
-                Text(Period.date(days[(days.count - 1) / 2])?.formatted(Self.date) ?? "")
+                Text(DayName.short(days[(days.count - 1) / 2], last: false))
                 Spacer(minLength: 4)
-                Text("Today")
+                Text(DayName.short(days[days.count - 1], last: true))
             }
         }
         .font(.caption).foregroundStyle(Theme.secondary)
@@ -270,7 +261,7 @@ struct VisitorsByDay: View {
     private func cell(_ day: VisitorCalendar.Day, best: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous), came = day.visitors > 0
         return VStack(spacing: 0) {
-            Text("\(Period.utc.component(.day, from: day.date))")
+            Text("\(Period.calendar.component(.day, from: day.date))")
                 .font(came ? .caption2 : .footnote)
                 .foregroundStyle(best ? Theme.background : came ? Theme.secondary : day.isAhead ? Theme.muted : Theme.placeholder)
             if came {
@@ -290,15 +281,10 @@ struct VisitorsByDay: View {
 
     private func people(_ n: Int) -> String { n == 1 ? "1 visitor" : "\(Format.count(n)) visitors" }
     private static let weekdays: [String] = {
-        var c = Period.utc
+        var c = Period.calendar
         c.locale = .current
         return c.shortStandaloneWeekdaySymbols
     }()
-    private static let month = style(.dateTime.month(.wide))
-    private static let full = style(.dateTime.weekday(.wide).month(.abbreviated).day())
-    private static func style(_ s: Date.FormatStyle) -> Date.FormatStyle {
-        var s = s
-        s.timeZone = Period.utc.timeZone
-        return s
-    }
+    private static let month = Date.FormatStyle.dateTime.month(.wide)
+    private static let full = Date.FormatStyle.dateTime.weekday(.wide).month(.abbreviated).day()
 }

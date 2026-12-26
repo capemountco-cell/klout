@@ -16,8 +16,9 @@ enum Demo {
     static let new = ProcessInfo.processInfo.arguments.contains("-demo-new")
 
     private static func points(_ period: Period, back: Int) -> [DailyPoint] {
-        (0..<period.days).map { i in
-            let day = Period.utc.date(byAdding: .day, value: i - back * period.days, to: period.start())!
+        if period.isDay { return hours(period, back: back) }
+        return (0..<period.days).map { i in
+            let day = Period.calendar.date(byAdding: .day, value: i - back * period.days, to: period.start())!
             if new {
                 var p = DailyPoint(day: Period.day(day))
                 if back == 0, i == period.days - 1 { (p.visitors, p.pageviews, p.purchases, p.revenueMinor) = (5, 5, 1, 4900) }
@@ -28,6 +29,24 @@ enum Demo {
             p.visitors = Int(420 * wave)
             p.pageviews = Int(1100 * wave)
             p.purchases = (i * 7 + back) % 5 + (i % 6 == 0 ? 4 : 0)
+            p.revenueMinor = p.purchases * 4900
+            return p
+        }
+    }
+
+    /// Quiet at night, busiest in the evening. A new site's five visits come in the last hour.
+    private static func hours(_ period: Period, back: Int) -> [DailyPoint] {
+        let count = period == .today ? Period.calendar.component(.hour, from: Date()) + 1 : 24
+        let day = Period.day(back == 0 ? period.start() : period.previousStart())
+        return (0..<count).map { i in
+            var p = DailyPoint(day: day + String(format: "T%02d", i))
+            if new {
+                if back == 0, period == .today, i == count - 1 { (p.visitors, p.pageviews, p.purchases, p.revenueMinor) = (5, 5, 1, 4900) }
+                return p
+            }
+            p.visitors = Int(30 - 22 * cos(Double(i - 4) / 24 * 2 * .pi)) - back * 4
+            p.pageviews = p.visitors * 3
+            p.purchases = i % 7 == 3 ? 1 : 0
             p.revenueMinor = p.purchases * 4900
             return p
         }
@@ -50,11 +69,11 @@ enum Demo {
 
     /// Forty ordinary days with a spike, a quiet day and a big sale among them.
     static func insightDays(_ sites: [Site]) -> [SiteInsightDays] {
-        let today = Period.utc.startOfDay(for: Date())
+        let today = Period.calendar.startOfDay(for: Date())
         return sites.prefix(1).map { site in
             SiteInsightDays(siteId: site.id, days: (0..<40).map { i in
                 let visitors = i == 38 ? 1180 : i == 24 ? 90 : 420 + i * 6 + i * 37 % 60
-                return InsightDay(day: Period.day(Period.utc.date(byAdding: .day, value: i - 39, to: today)!), visitors: visitors,
+                return InsightDay(day: Period.day(Period.calendar.date(byAdding: .day, value: i - 39, to: today)!), visitors: visitors,
                                   week: 2100 + i * 30, revenueMinor: i == 31 ? 412_000 : 49_000 + i * 53 % 9 * 4900)
             })
         }
@@ -62,7 +81,8 @@ enum Demo {
     static let segments = [InsightSegment(dimension: "utm_source", key: "google", value: 742, usual: 214), InsightSegment(dimension: "country", key: "US", value: 610, usual: 180)]
 
     static func days(_ period: Period) -> [MentionDay] {
-        points(period, back: 0).enumerated().filter { $0.offset % 4 == 2 || $0.offset == period.days - 1 }
+        if period.isDay { return [MentionDay(day: Period.day(period.start()), count: 2, avatars: [])] }
+        return points(period, back: 0).enumerated().filter { $0.offset % 4 == 2 || $0.offset == period.days - 1 }
             .map { MentionDay(day: $0.element.day, count: $0.offset % 7 + 1, avatars: []) }
     }
 
