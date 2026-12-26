@@ -383,16 +383,25 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Plot.fold([], into: 14), [])
     }
 
-    func testDayGrid() {
+    func testVisitorCalendar() {
         // A Saturday.
         let today = Period.date("2026-12-26")!
-        let g = DayGrid(days: [("2026-12-26", 40), ("2026-12-25", 10), ("2026-12-21", 20), ("2026-09-28", 5), ("2026-09-27", 900)], today: today)
-        XCTAssertEqual(g.levels.count, 13)
-        XCTAssertEqual(g.levels[12], [3, 0, 0, 0, 2, 4, nil], "Monday first, and Sunday hasn't come yet")
-        XCTAssertEqual(g.levels[0][0], 1, "the first Monday, 13 weeks back")
-        XCTAssertEqual(g.active, 4, "older days are left out")
-        XCTAssertEqual(g.best?.day, "2026-12-26")
-        XCTAssertEqual(DayGrid(days: [("2026-12-21", 3)], today: Period.date("2026-12-21")!).levels[12], [4, nil, nil, nil, nil, nil, nil])
-        XCTAssertEqual(DayGrid(days: [], today: today).active, 0)
+        let c = VisitorCalendar(days: [("2026-12-26", 40), ("2026-12-25", 40), ("2026-12-24", 10), ("2026-10-31", 5), ("2026-09-29", 900)], today: today, firstWeekday: 1)
+        XCTAssertEqual(c.months.map { Period.day($0.first) }, ["2026-10-01", "2026-11-01", "2026-12-01"], "September is only partly covered; a quiet November in between stays")
+        let december = c.months[2]
+        XCTAssertEqual(december.days.count, 31)
+        XCTAssertEqual(december.lead, 2, "the 1st is a Tuesday")
+        XCTAssertEqual(december.days[24].visitors, 40)
+        XCTAssertEqual(december.days.filter(\.isToday).map(\.date), [today])
+        XCTAssertEqual(december.days.filter(\.isAhead).count, 5)
+        XCTAssertEqual(december.best?.date, today, "the later of two level days")
+        XCTAssertNil(c.months[1].best)
+
+        XCTAssertEqual(VisitorCalendar(days: [], today: today, firstWeekday: 2).months.map(\.lead), [1], "Monday first")
+        XCTAssertEqual(VisitorCalendar(days: [("2026-12-24", 3)], today: today, firstWeekday: 7).months.map(\.lead), [3], "Saturday first, and nothing before the first visit")
+        // February 2026 starts on a Sunday, and the window reaches back to January 1.
+        let march = VisitorCalendar(days: [("2026-01-01", 1)], today: Period.date("2026-03-31")!, firstWeekday: 1)
+        XCTAssertEqual(march.months.map(\.days.count), [31, 28, 31])
+        XCTAssertEqual(march.months.map(\.lead), [4, 0, 0])
     }
 }

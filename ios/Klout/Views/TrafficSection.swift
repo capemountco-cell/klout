@@ -36,7 +36,7 @@ struct TrafficSection: View {
         if model.termsLoaded { follow }
         InsightsSection()
         breakdown(o)
-        if let days = model.insightDays?.first(where: { $0.siteId == model.siteID })?.days { ActiveDays(days: days) }
+        if let days = model.insightDays?.first(where: { $0.siteId == model.siteID })?.days { VisitorsByDay(days: days).id(model.siteID) }
     }
 
     // MARK: The six figures

@@ -204,40 +204,101 @@ private struct MentionMarker: View {
     }
 }
 
-/// Each day of the last 13 weeks as a square. Brighter is busier.
-struct ActiveDays: View {
+/// A month at a time, with how many people came written on each day.
+struct VisitorsByDay: View {
     let days: [InsightDay]
-    private static let shades = [Theme.raised, Color(rgb: 0x1D2F52), Color(rgb: 0x28477F), Color(rgb: 0x3B69B8), Color(rgb: 0x6C9DF7)]
+    /// Months back from this one.
+    @State private var back = 0
 
     var body: some View {
-        let grid = DayGrid(days: days.map { ($0.day, $0.visitors) }, today: Date())
+        let first = Calendar.current.firstWeekday
+        let months = VisitorCalendar(days: days.map { ($0.day, $0.visitors) }, today: Date(), firstWeekday: first).months
+        let index = max(months.count - 1 - back, 0), month = months[index]
         VStack(spacing: 0) {
-            CardHeader(title: "Active days", count: grid.active) { Text("\(DayGrid.weeks) weeks").quiet() }
-            Canvas { context, size in
-                let left: CGFloat = 38, step = (size.width - left) / CGFloat(DayGrid.weeks), tall = size.height / 7
-                let side = min(step, tall) - 4
-                for (week, column) in grid.levels.enumerated() {
-                    for (day, level) in column.enumerated() {
-                        guard let level else { continue }
-                        let square = CGRect(x: left + CGFloat(week) * step + step - side, y: CGFloat(day) * tall + (tall - side) / 2, width: side, height: side)
-                        context.fill(Path(roundedRect: square, cornerRadius: 4, style: .continuous), with: .color(Self.shades[level]))
+            CardHeader(title: "Visitors by day") {
+                HStack(spacing: 0) {
+                    step("chevron.left", "Previous month", enabled: index > 0) { back = months.count - index }
+                    Text(month.first.formatted(Self.month)).font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink).oneLine()
+                        .frame(minWidth: 80).accessibilityIdentifier("calendarMonth")
+                    step("chevron.right", "Next month", enabled: index < months.count - 1) { back = months.count - 2 - index }
+                }
+                .padding(.trailing, -12)
+            }
+            VStack(spacing: 3) {
+                HStack(spacing: 3) {
+                    ForEach(0..<7, id: \.self) { i in
+                        Text(Self.weekdays[(first - 1 + i) % 7]).font(.caption).foregroundStyle(Theme.secondary).oneLine()
+                            .frame(maxWidth: .infinity).frame(height: 20)
                     }
                 }
-                for (day, name) in [(0, "Mon"), (2, "Wed"), (4, "Fri"), (6, "Sun")] {
-                    context.draw(Text(name).font(.system(size: 12)).foregroundStyle(Theme.secondary), at: CGPoint(x: 0, y: (CGFloat(day) + 0.5) * tall), anchor: .leading)
+                .accessibilityHidden(true)
+                ForEach(0..<(month.lead + month.days.count + 6) / 7, id: \.self) { week in
+                    HStack(spacing: 3) {
+                        ForEach(0..<7, id: \.self) { i in
+                            let n = week * 7 + i - month.lead
+                            if month.days.indices.contains(n) {
+                                cell(month.days[n], best: month.days[n] == month.best)
+                            } else {
+                                Color.clear.frame(height: 42).accessibilityHidden(true)
+                            }
+                        }
+                    }
                 }
             }
-            .frame(height: 144).padding(14)
-            .accessibilityElement()
-            .accessibilityLabel("Visitors came on \(grid.active) of the last \(DayGrid.weeks * 7) days")
+            .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 12)
             CardFooter {
-                Text("Less")
-                HStack(spacing: 4) { ForEach(0..<5, id: \.self) { RoundedRectangle(cornerRadius: 3).fill(Self.shades[$0]).frame(width: 11, height: 11) } }.accessibilityHidden(true)
-                Text("More")
-                Spacer(minLength: 8)
-                if let best = grid.best, let date = Period.date(best.day) { Text("Best \(date.formatted(DayLines.date)): \(Format.count(best.visitors))").oneLine() }
+                if let best = month.best {
+                    RoundedRectangle(cornerRadius: 3).fill(Theme.people).frame(width: 10, height: 10).accessibilityHidden(true)
+                    Text("Busiest: \(best.date.formatted(Self.full)), \(people(best.visitors))").oneLine()
+                } else {
+                    Text("No visitors this month")
+                }
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .panel(padding: 0)
+    }
+
+    private func step(_ icon: String, _ name: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.footnote.weight(.semibold)).foregroundStyle(enabled ? Theme.ink : Theme.muted)
+                .frame(width: Theme.tap, height: Theme.tap).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(!enabled).accessibilityLabel(name)
+    }
+
+    private func cell(_ day: VisitorCalendar.Day, best: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous), came = day.visitors > 0
+        return VStack(spacing: 0) {
+            Text("\(Period.utc.component(.day, from: day.date))")
+                .font(came ? .caption2 : .footnote)
+                .foregroundStyle(best ? Theme.background : came ? Theme.secondary : day.isAhead ? Theme.muted : Theme.placeholder)
+            if came {
+                Text(day.visitors < 1000 ? "\(day.visitors)" : day.visitors.formatted(.number.notation(.compactName).precision(.fractionLength(0...1))))
+                    .font(.footnote.weight(.semibold)).foregroundStyle(best ? Theme.background : Theme.ink)
+            }
+        }
+        .monospacedDigit().oneLine().padding(.horizontal, 2)
+        .frame(maxWidth: .infinity).frame(height: 42)
+        .background(best ? Theme.people : came ? Color(rgb: 0x1D2A45) : .clear, in: shape)
+        .overlay { if day.isToday { shape.strokeBorder(best ? Theme.ink : Theme.placeholder, lineWidth: 1) } }
+        .accessibilityElement()
+        .accessibilityLabel("\(day.isToday ? "Today, " : "")\(day.date.formatted(Self.full)), \(people(day.visitors))")
+        .accessibilityIdentifier("calendarDay")
+        .accessibilityHidden(day.isAhead)
+    }
+
+    private func people(_ n: Int) -> String { n == 1 ? "1 visitor" : "\(Format.count(n)) visitors" }
+    private static let weekdays: [String] = {
+        var c = Period.utc
+        c.locale = .current
+        return c.shortStandaloneWeekdaySymbols
+    }()
+    private static let month = style(.dateTime.month(.wide))
+    private static let full = style(.dateTime.weekday(.wide).month(.abbreviated).day())
+    private static func style(_ s: Date.FormatStyle) -> Date.FormatStyle {
+        var s = s
+        s.timeZone = Period.utc.timeZone
+        return s
     }
 }

@@ -261,6 +261,33 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["rankChart"].firstMatch.waitForExistence(timeout: 10))
     }
 
+    func testVisitorCalendar() {
+        app.launchArguments = ["-demo", "-metric", "visitors", "-period", "30"]
+        app.launch()
+        _ = openSite()
+        let month = app.staticTexts["calendarMonth"], back = app.buttons["Previous month"], next = app.buttons["Next month"]
+        for _ in 0..<12 where !month.exists { app.swipeUp() }
+        XCTAssertTrue(month.waitForExistence(timeout: 10))
+        for _ in 0..<4 { app.swipeUp() }
+        let days = app.descendants(matching: .any).matching(identifier: "calendarDay")
+        let today = days.matching(NSPredicate(format: "label BEGINSWITH 'Today'")).firstMatch
+        XCTAssertTrue(today.waitForExistence(timeout: 5))
+        XCTAssertFalse(today.label.hasSuffix(" 0 visitors"), "today's visitors are on it: \(today.label)")
+        shot("demo-25-calendar")
+        checkTargets("Calendar")
+
+        let current = month.label
+        XCTAssertFalse(next.isEnabled, "this month is the last")
+        app.reveal(back)
+        back.tap()
+        XCTAssertNotEqual(month.label, current, "the arrow goes back a month")
+        XCTAssertTrue(today.waitForNonExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(days.count, 28)
+        shot("demo-26-calendar-before")
+        next.tap()
+        XCTAssertEqual(month.label, current)
+    }
+
     func testRankTimeline() {
         app.launchArguments = ["-demo", "-tab", "rankings", "-closedDomains", "flipagram.org weheartit.net"]
         app.launch()

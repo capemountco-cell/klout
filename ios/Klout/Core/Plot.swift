@@ -78,35 +78,50 @@ extension Plot {
     }
 }
 
-/// The last 13 weeks, Monday first, each day from 0 (nobody) to 4 (among the busiest quarter).
-struct DayGrid {
-    static let weeks = 13
-    /// A column per week. Days that haven't come yet are nil.
-    let levels: [[Int?]]
-    let active: Int
-    let best: (day: String, visitors: Int)?
+/// The months the numbers cover, laid out like a wall calendar.
+struct VisitorCalendar {
+    /// How many days the numbers go back, today included.
+    static let window = 90
 
-    init(days: [(day: String, visitors: Int)], today: Date) {
-        let end = Period.utc.startOfDay(for: today)
-        let weekday = (Period.utc.component(.weekday, from: end) + 5) % 7
-        let first = Period.utc.date(byAdding: .day, value: -(Self.weeks - 1) * 7 - weekday, to: end)!
+    struct Day: Equatable {
+        let date: Date
+        let visitors: Int
+        let isToday: Bool
+        let isAhead: Bool
+    }
+
+    struct Month {
+        let first: Date
+        /// Empty places before the 1st.
+        let lead: Int
+        let days: [Day]
+        /// The day with the most visitors. The later one if two are level.
+        let best: Day?
+    }
+
+    /// Oldest first; the last is this month. A month without visitors before the first visit is left out,
+    /// and so is one the numbers cover only part of.
+    let months: [Month]
+
+    /// `firstWeekday` is 1 for Sunday, as in Calendar.
+    init(days: [(day: String, visitors: Int)], today: Date, firstWeekday: Int) {
+        let calendar = Period.utc, end = calendar.startOfDay(for: today)
+        let from = calendar.date(byAdding: .day, value: -(Self.window - 1), to: end)!
         let visitors = Dictionary(days.map { ($0.day, $0.visitors) }) { $1 }
-        let all: [(day: String, visitors: Int)] = (0..<(Self.weeks - 1) * 7 + weekday + 1).map {
-            let day = Period.day(Period.utc.date(byAdding: .day, value: $0, to: first)!)
-            return (day, visitors[day] ?? 0)
-        }
-        let busy = all.map(\.visitors).filter { $0 > 0 }.sorted()
-        levels = (0..<Self.weeks).map { week in
-            (0..<7).map { day in
-                let i = week * 7 + day
-                guard all.indices.contains(i) else { return nil }
-                let v = all[i].visitors
-                guard v > 0 else { return 0 }
-                let upTo = busy.lastIndex { $0 <= v }! + 1
-                return Int((Double(upTo) / Double(busy.count) * 4).rounded(.up))
+        let current = calendar.dateInterval(of: .month, for: end)!.start
+        var all: [Month] = []
+        for back in stride(from: Self.window / 28, through: 0, by: -1) {
+            let first = calendar.date(byAdding: .month, value: -back, to: current)!
+            guard back == 0 || first >= from else { continue }
+            let count = calendar.range(of: .day, in: .month, for: first)!.count
+            let list = (0..<count).map { i in
+                let date = calendar.date(byAdding: .day, value: i, to: first)!
+                return Day(date: date, visitors: date > end ? 0 : visitors[Period.day(date)] ?? 0, isToday: date == end, isAhead: date > end)
             }
+            let best = list.filter { $0.visitors > 0 }.max { ($0.visitors, $0.date) < ($1.visitors, $1.date) }
+            if back > 0, all.isEmpty, best == nil { continue }
+            all.append(Month(first: first, lead: (calendar.component(.weekday, from: first) - firstWeekday + 7) % 7, days: list, best: best))
         }
-        active = busy.count
-        best = all.filter { $0.visitors > 0 }.max { ($0.visitors, $0.day) < ($1.visitors, $1.day) }
+        months = all
     }
 }
