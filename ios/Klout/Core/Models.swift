@@ -176,7 +176,7 @@ struct Keyword: Codable, Identifiable, Hashable {
     let bestPosition: Int?
     let lastUrl: String?
     let lastError: String?
-    let lastCheckedAt: Date?
+    var lastCheckedAt: Date?
     /// Checked every 3 hours until then, daily afterwards.
     var boostUntil: Date?
     /// True once there are two checks to compare. Missing in older caches.
