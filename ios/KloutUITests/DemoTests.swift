@@ -135,6 +135,9 @@ final class DemoTests: XCTestCase {
         app.launch()
         let row = app.buttons["siteRow"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 90))
+        let online = app.buttons.matching(NSPredicate(format: "identifier == 'siteRow' AND label CONTAINS '12 users online'")).firstMatch
+        XCTAssertTrue(online.waitForExistence(timeout: 10), "a site says how many are on it")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'siteRow' AND label CONTAINS '1 user online'")).firstMatch.exists)
         shot("demo-09-all-sites")
         checkTargets("All sites")
         _ = openSite()

@@ -28,6 +28,22 @@ struct Site: Codable, Identifiable, Hashable {
     var trackingKey: String? { keys.first { $0.revokedAt == nil }?.publicKey }
 }
 
+/// Who's on a site right now, and when the last visit was.
+struct SitePresence: Codable, Equatable {
+    let siteId: UUID
+    let online: Int
+    let lastEventAt: Date?
+
+    /// `online` is nil until it's known.
+    static func text(online: Int?, last: Date?, now: Date = Date()) -> String {
+        if let online, online > 0 { return online == 1 ? "1 user online" : "\(Format.count(online)) users online" }
+        guard let last else { return "No visits yet" }
+        if now.timeIntervalSince(last) < 60 { return "Last visit just now" }
+        let style = Date.RelativeFormatStyle(presentation: .named)
+        return "Last visit \(last.formatted(style))"
+    }
+}
+
 /// One site's figures for one day, or one hour of it.
 struct DailyPoint: Codable, Hashable {
     let day: String

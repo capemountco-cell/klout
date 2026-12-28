@@ -41,6 +41,16 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Period.allCases.map(\.days), [1, 1, 7, 30, 90])
     }
 
+    func testPresence() {
+        let now = Date()
+        XCTAssertEqual(SitePresence.text(online: 3, last: now), "3 users online")
+        XCTAssertEqual(SitePresence.text(online: 1, last: now), "1 user online")
+        XCTAssertEqual(SitePresence.text(online: 0, last: nil), "No visits yet")
+        XCTAssertEqual(SitePresence.text(online: nil, last: nil), "No visits yet")
+        XCTAssertEqual(SitePresence.text(online: nil, last: now.addingTimeInterval(-20), now: now), "Last visit just now")
+        XCTAssertTrue(SitePresence.text(online: 0, last: now.addingTimeInterval(-7200), now: now).hasPrefix("Last visit "))
+    }
+
     func testHoursSplitLikeDays() {
         let id = UUID()
         let joined = SiteSeries.join([SiteSeries(siteId: id, series: [DailyPoint(day: "2026-03-01T23", visitors: 2)])],

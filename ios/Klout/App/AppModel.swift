@@ -30,6 +30,8 @@ final class AppModel {
 
     /// Visitors in the last 5 minutes.
     private(set) var online: Int?
+    /// The same for each site by itself.
+    private(set) var presence: [UUID: Int] = [:]
     private(set) var terms: [MentionTerm] = []
     private(set) var termsLoaded = false
     private(set) var mentionDays: [MentionDay] = []
@@ -93,6 +95,22 @@ final class AppModel {
         } catch {
             if Self.isCancelled(error) { return }
             if phase != .ready { phase = .failed(Self.text(error)) }
+        }
+    }
+
+    func loadPresence() async {
+        #if DEBUG
+        if Demo.on { presence = Dictionary(uniqueKeysWithValues: Demo.sites.prefix(2).enumerated().map { ($1.id, $0 == 0 ? 12 : 1) }); return }
+        #endif
+        guard !sites.isEmpty else { return }
+        // Not worth an error of its own. An old count would be wrong, so it goes.
+        guard let now = try? await backend.presence(sites: sites) else {
+            if !Task.isCancelled { presence = [:] }
+            return
+        }
+        presence = Dictionary(uniqueKeysWithValues: now.map { ($0.siteId, $0.online) })
+        for p in now {
+            if let seen = p.lastEventAt, let i = sites.firstIndex(where: { $0.id == p.siteId }) { sites[i].lastEventAt = seen }
         }
     }
 
