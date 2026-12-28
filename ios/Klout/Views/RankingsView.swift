@@ -220,15 +220,20 @@ extension Keyword {
 /// Which way a keyword went since the check before: an arrow, a number and a
 /// word, so it never depends on colour alone.
 struct MovementBadge: View {
-    let keyword: Keyword
+    let movement: Movement
+    /// Where it was before.
+    let was: Int?
+
+    init(movement: Movement, was: Int?) { (self.movement, self.was) = (movement, was) }
+    init(keyword k: Keyword) { self.init(movement: k.movement, was: k.previousPosition) }
 
     var body: some View {
         let depth = Config.rankDepth
-        switch keyword.movement {
-        case .up(let n): badge("arrow.up", "\(n)", Theme.positive, "Up \(n), was #\(keyword.previousPosition ?? 0)")
-        case .down(let n): badge("arrow.down", "\(n)", Theme.negative, "Down \(n), was #\(keyword.previousPosition ?? 0)")
+        switch movement {
+        case .up(let n): badge("arrow.up", "\(n)", Theme.positive, "Up \(n), was #\(was ?? 0)")
+        case .down(let n): badge("arrow.down", "\(n)", Theme.negative, "Down \(n), was #\(was ?? 0)")
         case .entered: badge("arrow.up", "New", Theme.positive, "Entered the top \(depth)")
-        case .left: badge("arrow.down", "Out", Theme.negative, "Left the top \(depth), was #\(keyword.previousPosition ?? 0)")
+        case .left: badge("arrow.down", "Out", Theme.negative, "Left the top \(depth), was #\(was ?? 0)")
         case .same: badge(nil, "Same", Theme.secondary, "No change")
         case .outside: badge(nil, "Same", Theme.secondary, "Still outside the top \(depth)")
         case .first: badge(nil, "First check", Theme.secondary, "First check, nothing to compare yet")
@@ -302,22 +307,7 @@ struct KeywordView: View {
             }
             .padding(.horizontal, 14).frame(minHeight: 44)
             Hairline()
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 9) {
-                    Text(k.positionText).font(.title.weight(.medium)).tracking(-0.5).monospacedDigit().foregroundStyle(Theme.ink).fixedSize()
-                        .accessibilityLabel("Google position \(k.positionText)")
-                    MovementBadge(keyword: k)
-                    Spacer(minLength: 8)
-                    if let best = k.bestPosition { Text("Best #\(best)").quiet().monospacedDigit() }
-                }
-                if k.lastPosition == nil, k.lastCheckedAt != nil {
-                    Text("Not in Google's top \(Config.rankDepth) right now." + (k.lastRanked.map { " Last ranked \($0)." } ?? "")).quiet()
-                        .accessibilityIdentifier("lastRanked")
-                }
-                if let a = k.agreement { Text(a).quiet() }
-                if ranked > 0 { RankChart(checks: history).padding(.top, 2) }
-            }
-            .padding(14)
+            RankFigure(keyword: k, history: history).padding(14)
             CardFooter {
                 Text(ranked > 0 ? "Higher is closer to #1. Out means not found." : k.lastCheckedAt.map { "Checked \($0.formatted(.relative(presentation: .named)))" } ?? "Not checked yet")
             }
@@ -420,64 +410,127 @@ private struct AllChecks: View {
     }
 }
 
+private extension RankCheck {
+    var when: String { checkedAt.formatted(.dateTime.day().month(.abbreviated).hour().minute()) }
+}
+
+/// The position in large, and the chart that sets it: sliding along the chart
+/// rolls the number, its arrow and its time to that check.
+private struct RankFigure: View {
+    let keyword: Keyword
+    let history: [RankCheck]
+    /// nil follows the newest check.
+    @State private var picked: Int?
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        let k = keyword, shown = Array(history.suffix(30)), last = shown.count - 1
+        let index = picked.flatMap { id in shown.firstIndex { $0.id == id } } ?? last
+        let past = index < last ? shown[index] : nil
+        let text: String = past.map { $0.position.map { "#\($0)" } ?? "\(Config.rankDepth)+" } ?? k.positionText
+        let place: Int? = past.map(\.position) ?? k.lastPosition
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(alignment: .firstTextBaseline, spacing: 9) {
+                        Text(text).font(.title.weight(.medium)).tracking(-0.5).monospacedDigit().foregroundStyle(Theme.ink).fixedSize()
+                            .contentTransition(.numericText(value: Double(-(place ?? Config.rankDepth + 1))))
+                            .accessibilityLabel("Google position \(text)")
+                            .accessibilityIdentifier("position")
+                        if let past { MovementBadge(movement: movement(of: past), was: before(past)?.position) } else { MovementBadge(keyword: k) }
+                    }
+                    if let at = past?.when ?? shown.last?.when {
+                        Text(past == nil ? "Latest check, \(at)" : at).font(.footnote).monospacedDigit()
+                            .foregroundStyle(past == nil ? Theme.secondary : Theme.people).oneLine()
+                            .accessibilityIdentifier("positionTime")
+                    }
+                }
+                Spacer(minLength: 8)
+                if past != nil {
+                    Button { picked = nil } label: { HeaderLink("Show latest") }.buttonStyle(PressableCard()).accessibilityIdentifier("showLatest")
+                } else if let best = k.bestPosition {
+                    Text("Best #\(best)").quiet().monospacedDigit().fixedSize()
+                }
+            }
+            .frame(minHeight: Theme.tap)
+            .animation(still ? nil : .snappy(duration: 0.25), value: index)
+            // About the newest check, so it steps back for an older one without moving the chart.
+            Group {
+                if k.lastPosition == nil, k.lastCheckedAt != nil {
+                    Text("Not in Google's top \(Config.rankDepth) right now." + (k.lastRanked.map { " Last ranked \($0)." } ?? "")).quiet()
+                        .accessibilityIdentifier("lastRanked")
+                }
+                if let a = k.agreement { Text(a).quiet() }
+            }
+            .opacity(past == nil ? 1 : 0.35)
+            if shown.contains(where: { $0.position != nil }) {
+                RankChart(shown: shown, index: index) { picked = $0 == last ? nil : shown[$0].id }.padding(.top, 2)
+            }
+        }
+        .sensoryFeedback(.selection, trigger: index)
+        // A new check is what matters now.
+        .onChange(of: history.last?.id) { _, _ in picked = nil }
+    }
+
+    private func before(_ c: RankCheck) -> RankCheck? {
+        history.firstIndex { $0.id == c.id }.flatMap { $0 > 0 ? history[$0 - 1] : nil }
+    }
+    private func movement(of c: RankCheck) -> Movement {
+        before(c).map { Movement(from: $0.position, to: c.position) } ?? .first
+    }
+}
+
 /// A point per check, #1 at the top. The line breaks where the site wasn't found.
 private struct RankChart: View {
-    let checks: [RankCheck]
-    @State private var picked: Int?
+    let shown: [RankCheck]
+    let index: Int
+    let pick: (Int) -> Void
     private let gutter: CGFloat = 38
 
     var body: some View {
-        let shown = Array(checks.suffix(30)), index = min(picked ?? shown.count - 1, shown.count - 1)
         let ranks = Plot.ranks(shown.compactMap(\.position))
-        VStack(alignment: .leading, spacing: 4) {
-            Canvas { context, size in
-                let width = size.width - gutter, top: CGFloat = 12, room: CGFloat = 100, out: CGFloat = 134
-                for r in ranks {
-                    let y = top + CGFloat(Plot.depth(r, in: ranks)) * room
-                    LineDrawing.rule(to: width, y: y, in: context)
-                    LineDrawing.mark("#\(r)", y: y, in: context, width: size.width)
-                }
-                LineDrawing.mark("Out", y: out, in: context, width: size.width)
-                let x = { (i: Int) in LineDrawing.x(i, of: shown.count, in: width) }
-                LineDrawing.cursor(x(index), height: out + 6, in: context)
+        Canvas { context, size in
+            let width = size.width - gutter, top: CGFloat = 12, room: CGFloat = 100, out: CGFloat = 134
+            for r in ranks {
+                let y = top + CGFloat(Plot.depth(r, in: ranks)) * room
+                LineDrawing.rule(to: width, y: y, in: context)
+                LineDrawing.mark("#\(r)", y: y, in: context, width: size.width)
+            }
+            LineDrawing.mark("Out", y: out, in: context, width: size.width)
+            let x = { (i: Int) in LineDrawing.x(i, of: shown.count, in: width) }
+            LineDrawing.cursor(x(index), height: out + 6, in: context)
 
-                let found = shown.enumerated().compactMap { i, c in c.position.map { (i: i, at: CGPoint(x: x(i), y: top + CGFloat(Plot.depth($0, in: ranks)) * room)) } }
-                var run: [CGPoint] = []
-                for (n, f) in found.enumerated() {
-                    if n > 0, found[n - 1].i != f.i - 1 {
-                        context.stroke(LineDrawing.curve(run), with: .color(Theme.people), style: LineDrawing.style(2))
-                        context.stroke(LineDrawing.curve([found[n - 1].at, f.at]), with: .color(Theme.muted), style: LineDrawing.style(1.5, dash: [1, 4]))
-                        run = []
-                    }
-                    run.append(f.at)
+            let found = shown.enumerated().compactMap { i, c in c.position.map { (i: i, at: CGPoint(x: x(i), y: top + CGFloat(Plot.depth($0, in: ranks)) * room)) } }
+            var run: [CGPoint] = []
+            for (n, f) in found.enumerated() {
+                if n > 0, found[n - 1].i != f.i - 1 {
+                    context.stroke(LineDrawing.curve(run), with: .color(Theme.people), style: LineDrawing.style(2))
+                    context.stroke(LineDrawing.curve([found[n - 1].at, f.at]), with: .color(Theme.muted), style: LineDrawing.style(1.5, dash: [1, 4]))
+                    run = []
                 }
-                context.stroke(LineDrawing.curve(run), with: .color(Theme.people), style: LineDrawing.style(2))
-                for f in found { LineDrawing.dot(f.at, radius: f.i == index ? 4.5 : 3, color: Theme.people, in: context) }
-                for (i, c) in shown.enumerated() where c.position == nil {
-                    let r: CGFloat = i == index ? 4 : 3, ring = Path(ellipseIn: CGRect(x: x(i) - r, y: out - r, width: r * 2, height: r * 2))
-                    context.fill(ring, with: .color(Theme.cardBottom))
-                    context.stroke(ring, with: .color(i == index ? Theme.ink : Theme.secondary), lineWidth: 1.5)
-                }
+                run.append(f.at)
             }
-            .frame(height: 142)
-            .overlay { PlotTouch { x, _ in picked = Plot.index(at: x, count: shown.count) }.padding(.trailing, gutter) }
-            .accessibilityElement()
-            .accessibilityLabel("Position at each check. Higher is closer to number 1.")
-            .accessibilityValue("\(Self.when(shown[index].checkedAt)): \(Self.place(shown[index]))")
-            .accessibilityAdjustableAction { picked = max(0, min(index + ($0 == .increment ? 1 : -1), shown.count - 1)) }
-            .accessibilityIdentifier("rankChart")
-            HStack {
-                Text(Self.when(shown[index].checkedAt))
-                Spacer(minLength: 8)
-                Text(Self.place(shown[index])).foregroundStyle(Theme.ink)
+            context.stroke(LineDrawing.curve(run), with: .color(Theme.people), style: LineDrawing.style(2))
+            for f in found where f.i != index { LineDrawing.dot(f.at, radius: 3, color: Theme.people, in: context) }
+            // The one the number above is about.
+            if let f = found.first(where: { $0.i == index }) {
+                context.fill(Path(ellipseIn: CGRect(x: f.at.x - 11, y: f.at.y - 11, width: 22, height: 22)), with: .color(Theme.people.opacity(0.3)))
+                LineDrawing.dot(f.at, radius: 5.5, color: Theme.people, in: context)
             }
-            .font(.footnote).monospacedDigit().foregroundStyle(Theme.secondary).accessibilityHidden(true)
+            for (i, c) in shown.enumerated() where c.position == nil {
+                let r: CGFloat = i == index ? 5 : 3, ring = Path(ellipseIn: CGRect(x: x(i) - r, y: out - r, width: r * 2, height: r * 2))
+                context.fill(ring, with: .color(Theme.cardBottom))
+                context.stroke(ring, with: .color(i == index ? Theme.ink : Theme.secondary), lineWidth: 1.5)
+            }
         }
-        .sensoryFeedback(.selection, trigger: picked)
+        .frame(height: 142)
+        .overlay { PlotTouch { x, _ in pick(Plot.index(at: x, count: shown.count)) }.padding(.trailing, gutter) }
+        .accessibilityElement()
+        .accessibilityLabel("Position at each check. Higher is closer to number 1.")
+        .accessibilityValue("\(shown[index].when): \(shown[index].position.map { "#\($0)" } ?? "Not found")")
+        .accessibilityAdjustableAction { pick(max(0, min(index + ($0 == .increment ? 1 : -1), shown.count - 1))) }
+        .accessibilityIdentifier("rankChart")
     }
-
-    private static func when(_ d: Date) -> String { d.formatted(.dateTime.day().month(.abbreviated).hour().minute()) }
-    private static func place(_ c: RankCheck) -> String { c.position.map { "#\($0)" } ?? "Not found" }
 }
 
 struct AddKeywordSheet: View {

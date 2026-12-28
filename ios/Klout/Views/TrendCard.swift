@@ -8,6 +8,7 @@ struct TrendCard<Metrics: View>: View {
     let mentions: [MentionDay]
     @ViewBuilder let metrics: Metrics
     @State private var picked: Int?
+    @Environment(\.accessibilityReduceMotion) private var still
 
     private var days: [String] { overview.points.map(\.day) }
     private var index: Int { min(picked ?? days.count - 1, days.count - 1) }
@@ -71,7 +72,8 @@ struct TrendCard<Metrics: View>: View {
     private func figure(_ m: Metric) -> some View {
         HStack(spacing: 6) {
             RoundedRectangle(cornerRadius: 2.5).fill(m.color).frame(width: 8, height: 8)
-            Text(value(m)).font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(Theme.ink).oneLine().contentTransition(.numericText())
+            Text(value(m)).font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(Theme.ink).oneLine()
+                .contentTransition(.numericText()).animation(still ? nil : .snappy(duration: 0.25), value: value(m))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(value(m)) \(m.label.lowercased())")
