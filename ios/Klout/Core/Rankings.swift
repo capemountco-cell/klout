@@ -4,18 +4,23 @@ import Foundation
 enum Movement: Equatable {
     case unchecked, first, entered, left, same, outside
     case up(Int), down(Int)
+
+    /// From one check to the next. nil is not found.
+    init(from before: Int?, to now: Int?) {
+        switch (before, now) {
+        case (nil, nil): self = .outside
+        case (nil, _): self = .entered
+        case (_, nil): self = .left
+        case let (before?, now?): self = before == now ? .same : before > now ? .up(before - now) : .down(now - before)
+        }
+    }
 }
 
 extension Keyword {
     var movement: Movement {
         if lastCheckedAt == nil { return .unchecked }
         guard compared == true || previousPosition != nil else { return .first }
-        switch (previousPosition, lastPosition) {
-        case (nil, nil): return .outside
-        case (nil, _): return .entered
-        case (_, nil): return .left
-        case let (before?, now?): return before == now ? .same : before > now ? .up(before - now) : .down(now - before)
-        }
+        return Movement(from: previousPosition, to: lastPosition)
     }
 }
 

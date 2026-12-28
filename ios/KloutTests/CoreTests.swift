@@ -41,6 +41,15 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Period.allCases.map(\.days), [1, 1, 7, 30, 90])
     }
 
+    func testMovementBetweenChecks() {
+        XCTAssertEqual(Movement(from: 30, to: 27), .up(3))
+        XCTAssertEqual(Movement(from: 14, to: 30), .down(16))
+        XCTAssertEqual(Movement(from: 30, to: 30), .same)
+        XCTAssertEqual(Movement(from: nil, to: 14), .entered)
+        XCTAssertEqual(Movement(from: 21, to: nil), .left)
+        XCTAssertEqual(Movement(from: nil, to: nil), .outside)
+    }
+
     func testCheckAllSkipsRecentChecks() {
         func keyword(_ text: String, minutesAgo: Double?) -> Keyword {
             Keyword(id: UUID(), siteId: UUID(), keyword: text, domain: "xtube.fit", country: "us", language: "en", alertThreshold: 1, lastPosition: nil, previousPosition: nil,

@@ -374,7 +374,22 @@ final class DemoTests: XCTestCase {
         let newest = ranks.value as? String
         ranks.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
         XCTAssertNotEqual(ranks.value as? String, newest, "a tap picks a check")
+        // The big number follows the finger, and goes back.
+        let position = app.staticTexts["position"]
+        XCTAssertEqual(position.label, "Google position 100+")
+        let hold = { (from: CGFloat, to: CGFloat) in
+            ranks.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5)).press(forDuration: 0.5, thenDragTo: ranks.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)))
+        }
+        ranks.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).tap()
+        XCTAssertEqual(position.label, "Google position #34")
+        hold(0.1, 0.77)
+        XCTAssertEqual(position.label, "Google position #24", "sliding changes it too")
         shot("demo-19-history")
+        checkTargets("Picked check")
+        app.buttons["showLatest"].tap()
+        XCTAssertEqual(position.label, "Google position 100+")
+        XCTAssertTrue(app.buttons["showLatest"].waitForNonExistence(timeout: 5))
+        shot("demo-19b-latest")
         app.reveal(all)
         shot("demo-20-timeline")
         all.tap()
