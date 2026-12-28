@@ -274,7 +274,11 @@ final class AppModel {
 
     func loadRankings() async {
         #if DEBUG
-        if Demo.on { (keywords, alerts, rankingsLoaded) = (Demo.keywords, Demo.alerts, true); return }
+        // Once, so that what was checked or deleted since stays that way.
+        if Demo.on {
+            if !rankingsLoaded { (keywords, alerts, rankingsLoaded) = (Demo.keywords, Demo.alerts, true) }
+            return
+        }
         #endif
         do {
             async let k = backend.keywords()

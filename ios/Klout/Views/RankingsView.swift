@@ -28,6 +28,7 @@ struct RankingsView: View {
             .onChange(of: model.homeTaps[AppTab.rankings.rawValue]) { _, _ in path = [] }
             .sheet(isPresented: $adding) { AddKeywordSheet() }
             .task { await model.loadRankings() }
+            .task { await model.loadCheckSettings() }
         }
     }
 
@@ -129,7 +130,7 @@ private struct KeywordRows: View {
         if keywords.contains(where: { $0.isBoosted() }) {
             CardFooter {
                 Image(systemName: "bolt.fill").foregroundStyle(Theme.warning)
-                Text(keywords.allSatisfy { $0.isBoosted() } ? "Checked every 3 hours" : "Checked every 3 hours. Others daily.")
+                Text(keywords.allSatisfy { $0.isBoosted() } ? "Checked every 3 hours" : model.autoCheck == false ? "Checked every 3 hours. Others only when you ask." : "Checked every 3 hours. Others daily.")
             }
         }
     }

@@ -49,7 +49,7 @@ struct SwipeRow<Content: View>: View {
 
     /// What letting go will do, filling the space the row leaves.
     private func pulled(_ shift: CGFloat) -> some View {
-        let turn: Double = min(Double(shift / pull), 1) * 180
+        let turn: Double = min(Double(shift / pull), 1) * 360
         return ZStack {
             if let wait {
                 Text(wait).foregroundStyle(Theme.secondary)
