@@ -78,6 +78,11 @@ Deno.serve(async (req) => {
     _keyword_id: keywordId, _limit: keywordId ? 1 : 12, _credits: MAX_SEARCHES,
   });
   if (error) return reply({ error: "could not load keywords" }, 500);
+  // Nothing claimed means it was checked a moment ago, unless the day's searches are used up.
+  if (keywordId && !jobs?.length) {
+    const { data: limited } = await admin.rpc("klout_rank_limited", { _keyword_id: keywordId, _credits: MAX_SEARCHES });
+    if (limited) return reply({ error: "Today's searches are used up. Checks carry on tomorrow.", code: "limit" }, 429);
+  }
 
   let checked = 0;
   let failed = 0;

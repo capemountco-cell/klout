@@ -111,6 +111,13 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(term.waitForExistence(timeout: 10))
         shot("demo-04c-add-keyword")
         checkTargets("Add keyword")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Website, '")).firstMatch.tap()
+        let another = app.buttons["Another website"]
+        XCTAssertTrue(another.waitForExistence(timeout: 10))
+        another.tap()
+        XCTAssertTrue(app.textFields["address"].waitForExistence(timeout: 10), "any address can be typed")
+        shot("demo-04g-any-website")
+        checkTargets("Any website")
         app.buttons["Cancel"].tap()
         XCTAssertTrue(term.waitForNonExistence(timeout: 10))
 
@@ -118,6 +125,12 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(app.buttons["alert"].firstMatch.waitForExistence(timeout: 10))
         shot("demo-04d-activity")
         checkTargets("Activity")
+        app.buttons["checkStatus"].tap()
+        XCTAssertTrue(app.switches["autoCheck"].firstMatch.waitForExistence(timeout: 10), "Activity leads to the switches")
+        shot("demo-04h-check-settings")
+        checkTargets("Check settings")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.switches["autoCheck"].firstMatch.waitForNonExistence(timeout: 10))
         app.buttons["tab-sites"].tap()
         XCTAssertTrue(app.buttons["part-google"].waitForExistence(timeout: 10), "the site is still open")
         app.buttons["tab-sites"].tap()
@@ -196,6 +209,11 @@ final class DemoTests: XCTestCase {
         XCTAssertEqual(rows.count, 8)
         XCTAssertTrue(domains.firstMatch.label.contains("flipagram.org"), "the best position is first")
         shot("demo-15-groups")
+        let checkAll = app.buttons["checkAll"]
+        checkAll.tap()
+        let finished = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'All checked'"), object: checkAll)
+        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 30), .completed, "one tap checks everything")
+        shot("demo-15c-all-checked")
         app.buttons["Biggest climb"].tap()
         let climber = domains.matching(NSPredicate(format: "label CONTAINS 'xtube.fit'")).firstMatch
         let first = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in domains.firstMatch.label.contains("xtube.fit") }, object: nil)

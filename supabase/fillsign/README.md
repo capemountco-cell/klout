@@ -44,6 +44,8 @@ next to other apps that share that project.
 
 - `0015_klout_site_presence.sql`: how many people are on each site right now.
 
+- `0016_klout_auto_check.sql`: a switch for the daily checks, and keywords for any address without adding it as a website.
+
 All of it is already applied and deployed. The SQL lives outside
 `supabase/migrations` so Lovable never tries to run it against a Cloud database.
 

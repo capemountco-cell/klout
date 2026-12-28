@@ -249,4 +249,12 @@ struct RankAlert: Codable, Identifiable, Hashable {
         default: return "Slipped: \(from) to \(to)"
         }
     }
+
+    /// "2 up, 3 down. xtube to #8, flipagram to #1 and 3 more."
+    static func summary(_ alerts: [RankAlert]) -> String {
+        let up = alerts.filter(\.isGood).count, down = alerts.count - up
+        let counts = [up > 0 ? "\(up) up" : nil, down > 0 ? "\(down) down" : nil].compactMap { $0 }.joined(separator: ", ")
+        let named = alerts.prefix(2).map { "\($0.keyword.keyword) to \($0.toPosition.map { "#\($0)" } ?? "\(Config.rankDepth)+")" }.joined(separator: ", ")
+        return "\(counts). \(named)" + (alerts.count > 2 ? " and \(alerts.count - 2) more." : ".")
+    }
 }

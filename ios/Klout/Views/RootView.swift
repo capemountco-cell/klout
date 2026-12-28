@@ -5,6 +5,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("tab") private var tab = AppTab.sites.rawValue
     @State private var adding = false
+    @State private var tracking = false
 
     var body: some View {
         @Bindable var model = model
@@ -18,8 +19,8 @@ struct RootView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.background.ignoresSafeArea())
             case .failed(let message):
                 FailedView(message: message)
-            case .ready where model.sites.isEmpty:
-                WelcomeView { adding = true }
+            case .ready where model.sites.isEmpty && model.keywords.isEmpty:
+                WelcomeView(add: { adding = true }, track: { tracking = true })
             case .ready:
                 TabView(selection: Binding { AppTab(saved: tab) } set: { tab = $0.rawValue }) {
                     SitesView().tag(AppTab.sites)
@@ -30,6 +31,7 @@ struct RootView: View {
         }
         .tint(.white)
         .sheet(isPresented: $adding) { AddSiteSheet() }
+        .sheet(isPresented: $tracking, onDismiss: { if !model.keywords.isEmpty { tab = AppTab.rankings.rawValue } }) { AddKeywordSheet() }
         .fullScreenCover(item: $model.page) { WebPage(url: $0.url) }
         .errorAlert($model.pageError)
         .task { await model.loadSites() }
@@ -44,6 +46,7 @@ struct RootView: View {
 /// What a new install opens to: one message, one button.
 private struct WelcomeView: View {
     let add: () -> Void
+    let track: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -53,7 +56,10 @@ private struct WelcomeView: View {
             Text("Paste one line of code into your site.\nNo account needed.")
                 .font(.subheadline).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).padding(.top, 8)
             Spacer()
-            Button("Add your website", action: add).buttonStyle(BoxButton(wide: true))
+            VStack(spacing: 6) {
+                Button("Add your website", action: add).buttonStyle(BoxButton(wide: true))
+                Button("Only track Google rankings", action: track).buttonStyle(BoxButton(kind: .secondary, wide: true))
+            }
         }
         .padding(.horizontal, 24).padding(.vertical, 16)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

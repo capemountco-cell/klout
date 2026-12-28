@@ -20,6 +20,15 @@ extension Keyword {
 }
 
 /// What comes first in Rankings.
+extension Keyword {
+    /// The server turns down a second check within 15 minutes.
+    func checkedRecently(now: Date = Date()) -> Bool { lastCheckedAt.map { now.timeIntervalSince($0) < 15 * 60 } ?? false }
+    /// Those worth checking now, the longest ago first.
+    static func checkable(_ all: [Keyword], now: Date = Date()) -> [Keyword] {
+        all.filter { !$0.checkedRecently(now: now) }.sorted { ($0.lastCheckedAt ?? .distantPast) < ($1.lastCheckedAt ?? .distantPast) }
+    }
+}
+
 enum RankOrder: String, CaseIterable {
     case rank, climb
 
