@@ -7,6 +7,8 @@ struct BackendError: LocalizedError {
     let message: String
     var errorDescription: String? { message }
     var isMissingSearchKey: Bool { code == "no_key" }
+    /// The day's searches are used up, so asking again won't help.
+    var isSearchLimit: Bool { code == "limit" }
 }
 
 /// The private key to this iPhone's own account. Made by the app, kept in the
@@ -181,7 +183,7 @@ actor Backend {
 
     func sites() async throws -> [Site] {
         let _: UUID = try await rpc("klout_ensure_workspace")
-        return try await select("klout_sites", ["select": Self.siteColumns, "order": "created_at.asc"])
+        return try await select("klout_sites", ["select": Self.siteColumns, "rank_only": "is.false", "order": "created_at.asc"])
     }
 
     private func randomKey(_ prefix: String) -> String {
@@ -359,6 +361,23 @@ actor Backend {
         } catch let e as BackendError where e.status == 409 {
             throw BackendError(status: 409, code: e.code, message: "You're already tracking that keyword")
         }
+    }
+
+    /// Where keywords for an address belong. It doesn't have to be one of your websites.
+    func trackDomain(_ domain: String) async throws -> UUID {
+        try await rpc("klout_track_domain", ["_domain": domain])
+    }
+
+    func autoCheck() async throws -> Bool {
+        struct Row: Decodable { let on: Bool; enum CodingKeys: String, CodingKey { case on = "auto_check" } }
+        let id: UUID = try await rpc("klout_ensure_workspace")
+        let rows: [Row] = try await select("klout_workspaces", ["select": "auto_check", "id": "eq.\(id.uuidString.lowercased())"])
+        return rows.first?.on ?? true
+    }
+
+    func setAutoCheck(_ on: Bool) async throws {
+        let id: UUID = try await rpc("klout_ensure_workspace")
+        try await update("klout_workspaces", id: id, ["auto_check": on])
     }
 
     /// Every 3 hours for the next 72, or back to daily. Returns when it ends.

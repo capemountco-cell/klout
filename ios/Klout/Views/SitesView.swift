@@ -72,6 +72,14 @@ struct SitesView: View {
 
     @ViewBuilder private var content: some View {
         if let error = model.overviewError { Notice(icon: "wifi.exclamationmark", text: error) }
+        if model.sites.isEmpty {
+            Text("Add a website to see who visits and who buys. Your keywords are under Rankings.")
+                .font(.subheadline).foregroundStyle(Theme.secondary).padding(.horizontal, 4)
+            Button("Add your website") { sheet = .add }.buttonStyle(BoxButton())
+        } else { cards }
+    }
+
+    @ViewBuilder private var cards: some View {
         VStack(spacing: 0) {
             CardHeader(title: "All sites") { PeriodMenu() }
             VStack(alignment: .leading, spacing: 14) {

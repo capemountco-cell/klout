@@ -41,6 +41,25 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Period.allCases.map(\.days), [1, 1, 7, 30, 90])
     }
 
+    func testCheckAllSkipsRecentChecks() {
+        func keyword(_ text: String, minutesAgo: Double?) -> Keyword {
+            Keyword(id: UUID(), siteId: UUID(), keyword: text, domain: "xtube.fit", country: "us", language: "en", alertThreshold: 1, lastPosition: nil, previousPosition: nil,
+                    bestPosition: nil, lastUrl: nil, lastError: nil, lastCheckedAt: minutesAgo.map { Date().addingTimeInterval(-$0 * 60) }, boostUntil: nil, compared: true,
+                    rankedPosition: nil, rankedAt: nil)
+        }
+        let all = [keyword("a", minutesAgo: 5), keyword("b", minutesAgo: 20), keyword("c", minutesAgo: nil), keyword("d", minutesAgo: 90)]
+        XCTAssertEqual(Keyword.checkable(all).map(\.keyword), ["c", "d", "b"])
+    }
+
+    func testAlertSummary() {
+        func alert(_ kind: String, _ to: Int?, _ word: String) -> RankAlert {
+            RankAlert(id: 1, kind: kind, fromPosition: 14, toPosition: to, createdAt: Date(), keyword: .init(keyword: word, domain: "xtube.fit"))
+        }
+        XCTAssertEqual(RankAlert.summary([alert("up", 8, "xtube"), alert("dropped", nil, "yoga"), alert("down", 20, "gym"), alert("top10_in", 9, "fit")]),
+                       "2 up, 2 down. xtube to #8, yoga to 100+ and 2 more.")
+        XCTAssertEqual(RankAlert.summary([alert("down", 20, "gym")]), "1 down. gym to #20.")
+    }
+
     func testPresence() {
         let now = Date()
         XCTAssertEqual(SitePresence.text(online: 3, last: now), "3 users online")

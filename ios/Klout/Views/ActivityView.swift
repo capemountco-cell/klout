@@ -5,7 +5,6 @@ struct ActivityView: View {
     @Environment(AppModel.self) private var model
     @State private var settings = false
     @State private var show = Show.all
-    @State private var notifying = RankNotifier.isEnabled
     @State private var path: [Route] = []
 
     private enum Show: String, CaseIterable { case all = "All", up = "Up", down = "Down" }
@@ -17,6 +16,7 @@ struct ActivityView: View {
             } actions: {
                 IconButton(icon: "slider.horizontal.3", label: "Settings") { settings = true }
             } content: {
+                status
                 VStack(spacing: 0) {
                     CardHeader(title: "Ranking changes") {
                         Menu {
@@ -27,11 +27,10 @@ struct ActivityView: View {
                     timeline
                 }
                 .panel(padding: 0)
-                if !notifying { offer }
             }
             .navigationDestination(for: Route.self) { if case .keyword(let id) = $0 { KeywordView(id: id) } }
-            .sheet(isPresented: $settings, onDismiss: { notifying = RankNotifier.isEnabled }) { SettingsView() }
-            .onAppear { notifying = RankNotifier.isEnabled }
+            .sheet(isPresented: $settings) { SettingsView() }
+            .task { await model.loadCheckSettings() }
             .onChange(of: model.homeTaps[AppTab.activity.rawValue]) { _, _ in path = [] }
             .task { await model.loadRankings() }
             .onReceive(NotificationCenter.default.publisher(for: NotificationHandler.opened)) { _ in Task { await model.loadRankings() } }
@@ -62,20 +61,25 @@ struct ActivityView: View {
         }
     }
 
-    private var offer: some View {
-        HStack(alignment: .top, spacing: 11) {
-            Tile(icon: "bell.fill", color: Theme.warning)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Get these on your lock screen").font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
-                Text("A notification when a rank moves.").font(.footnote).foregroundStyle(Color(rgb: 0xCDBE9F))
-                Button("Turn on") {
-                    // Settings explains what to do when iOS has them blocked.
-                    Task { if await RankNotifier.enable() { withAnimation { notifying = true } } else { settings = true } }
+    /// What the switches in Settings are set to. Opens them.
+    private var status: some View {
+        let auto = model.autoCheck ?? true, icon = auto ? "clock.arrow.circlepath" : "pause.fill"
+        return Button { settings = true } label: {
+            HStack(spacing: 10) {
+                Tile(icon: icon, color: auto && model.notifying ? Theme.people : Theme.warning)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(auto ? "Checked every 24 hours" : "Automatic checks are off").font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
+                    Text(model.notifying ? "Notifications on" : "Notifications off").quiet()
                 }
-                .buttonStyle(BoxButton())
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
             }
+            .cardRow(minHeight: 56)
+            .accessibilityElement(children: .combine)
         }
-        .banner()
+        .buttonStyle(RowStyle())
+        .accessibilityIdentifier("checkStatus")
+        .panel(padding: 0)
     }
 
     private static func day(_ d: Date) -> String {

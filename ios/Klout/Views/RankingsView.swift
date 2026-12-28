@@ -13,6 +13,7 @@ struct RankingsView: View {
             Screen(name: "Rankings", refresh: { await model.loadRankings() }) {
                 Headline("Rankings")
             } actions: {
+                if !model.keywords.isEmpty { CheckAllButton() }
                 IconButton(icon: "plus", label: "Add keyword") { adding = true }
             } content: {
                 if model.keywords.isEmpty, model.rankingsLoaded {
@@ -27,6 +28,7 @@ struct RankingsView: View {
             .onChange(of: model.homeTaps[AppTab.rankings.rawValue]) { _, _ in path = [] }
             .sheet(isPresented: $adding) { AddKeywordSheet() }
             .task { await model.loadRankings() }
+            .task { await model.loadCheckSettings() }
         }
     }
 
@@ -87,6 +89,26 @@ struct RankingsView: View {
     }
 }
 
+/// Checks every keyword now, and says how far it is.
+private struct CheckAllButton: View {
+    @Environment(AppModel.self) private var model
+    var body: some View {
+        let recent = Keyword.checkable(model.keywords).isEmpty
+        Button { Task { await model.checkAll() } } label: {
+            if let p = model.checkingAll {
+                HStack(spacing: 7) {
+                    ProgressView().controlSize(.small).tint(.white)
+                    Text("\(p.done) of \(p.total)").monospacedDigit()
+                }
+                .accessibilityLabel("Checking, \(p.done) of \(p.total)")
+            } else { Text(recent ? "All checked" : "Check all") }
+        }
+        .buttonStyle(BoxButton(kind: .secondary))
+        .disabled(model.checkingAll != nil || recent)
+        .accessibilityIdentifier("checkAll")
+    }
+}
+
 /// Keywords one under the other, and what the bolt means.
 private struct KeywordRows: View {
     let keywords: [Keyword]
@@ -95,7 +117,8 @@ private struct KeywordRows: View {
         VStack(spacing: 0) {
             ForEach(keywords) { k in
                 // The country matters only when a phrase is tracked in several.
-                SwipeToDelete(id: k.id, name: k.keyword) { try await model.deleteKeyword(k.id) } content: {
+                SwipeRow(id: k.id, name: k.keyword, wait: model.checking.contains(k.id) ? "Checking" : k.checkedRecently() ? "Just checked" : nil,
+                         check: { Task { await model.check(k.id) } }, delete: { try await model.deleteKeyword(k.id) }) {
                     NavigationLink(value: Route.keyword(k.id)) { KeywordRow(keyword: k, showsCountry: keywords.contains { $0.id != k.id && $0.keyword == k.keyword }) }
                         .buttonStyle(RowStyle())
                         .accessibilityIdentifier("keywordRow")
@@ -107,7 +130,7 @@ private struct KeywordRows: View {
         if keywords.contains(where: { $0.isBoosted() }) {
             CardFooter {
                 Image(systemName: "bolt.fill").foregroundStyle(Theme.warning)
-                Text(keywords.allSatisfy { $0.isBoosted() } ? "Checked every 3 hours" : "Checked every 3 hours. Others daily.")
+                Text(keywords.allSatisfy { $0.isBoosted() } ? "Checked every 3 hours" : model.autoCheck == false ? "Checked every 3 hours. Others only when you ask." : "Checked every 3 hours. Others daily.")
             }
         }
     }
@@ -252,8 +275,7 @@ struct KeywordView: View {
         }
         .detailPage(model.keywords.first { $0.id == id }?.keyword ?? "Keyword")
         .toolbar {
-            let last = model.keywords.first { $0.id == id }?.lastCheckedAt
-            let recent = last.map { Date().timeIntervalSince($0) < 15 * 60 } == true
+            let recent = model.keywords.first { $0.id == id }?.checkedRecently() == true
             Button(model.checking.contains(id) ? "Checking…" : recent ? "Checked" : "Check now") { Task { await model.check(id) } }
                 .buttonStyle(BoxButton())
                 .disabled(model.checking.contains(id) || recent)
@@ -459,13 +481,17 @@ private struct RankChart: View {
 }
 
 struct AddKeywordSheet: View {
+    /// One of your websites, an address tracked before, or a new one.
+    private enum Target: Hashable { case site(UUID), tracked(String), other }
+
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var keyword = ""
-    @State private var siteID: UUID?
+    @State private var target = Target.other
+    @State private var address = ""
     @State private var country = (Locale.current.region?.identifier ?? "US").lowercased()
     @State private var language = Locale.current.language.languageCode?.identifier ?? "en"
-    @State private var threshold = 3
+    @State private var threshold = 1
     @State private var boost = false
     @State private var busy = false
     @State private var error: String?
@@ -477,8 +503,22 @@ struct AddKeywordSheet: View {
     private static let languages: [(value: String, label: String)] = ["ar", "da", "de", "en", "es", "fi", "fr", "hi", "id", "it", "ja", "ko", "nl", "no", "pl", "pt", "ru", "sv", "th", "tr", "uk", "vi", "zh"]
         .map { ($0, Locale.current.localizedString(forLanguageCode: $0) ?? $0) }
 
-    private var site: Site? { model.sites.first { $0.id == siteID } }
-    private var domain: String? { site?.domain.flatMap(Host.normalize) }
+    private var site: Site? { if case .site(let id) = target { model.sites.first { $0.id == id } } else { nil } }
+    private var domain: String? {
+        switch target {
+        case .site: site?.domain.flatMap(Host.normalize)
+        case .tracked(let domain): domain
+        case .other: Host.normalize(address)
+        }
+    }
+    private var targets: [(value: Target, label: String)] {
+        let mine = Set(model.sites.map(\.id))
+        let tracked = Set(model.keywords.filter { !mine.contains($0.siteId) }.map(\.domain)).sorted()
+        var all: [(value: Target, label: String)] = [(Target.other, "Another website")]
+        for s in model.sites { all.append((Target.site(s.id), s.name)) }
+        for d in tracked { all.append((Target.tracked(d), d)) }
+        return all
+    }
     private var trimmed: String { keyword.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
@@ -486,7 +526,13 @@ struct AddKeywordSheet: View {
             VStack(spacing: 0) {
                 FieldRow(label: "Search term", prompt: "xtube", text: $keyword, id: "keyword")
                     .textInputAutocapitalization(.never).submitLabel(.done)
-                PickRow(label: "Website", options: model.sites.map { (UUID?.some($0.id), $0.name) }, selection: $siteID)
+                if targets.count > 1 { PickRow(label: "Website", options: targets, selection: $target) }
+                if target == .other {
+                    FieldRow(label: targets.count > 1 ? "Address" : "Website", prompt: "example.com", text: $address, id: "address")
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).submitLabel(.done)
+                    Text("Any website works. There's no code to add: Klout only looks it up in Google.")
+                        .quiet().frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 6)
+                }
                 PickRow(label: "Country", options: Self.countries, selection: $country)
                 PickRow(label: "Language", options: Self.languages, selection: $language)
             }
@@ -506,7 +552,7 @@ struct AddKeywordSheet: View {
             .panel(padding: 0)
         }
         .onAppear {
-            siteID = siteID ?? model.siteID ?? model.sites.first?.id
+            if let id = model.siteID ?? model.sites.first?.id { target = .site(id) }
             if !Self.languages.contains(where: { $0.value == language }) { language = "en" }
             if !Self.countries.contains(where: { $0.value == country }) { country = "us" }
         }
@@ -514,12 +560,12 @@ struct AddKeywordSheet: View {
     }
 
     private func save() {
-        guard let siteID, let domain else { return }
+        guard let domain else { return }
         busy = true
         Task {
             defer { busy = false }
             do {
-                try await model.addKeyword(site: siteID, keyword: trimmed, domain: domain, country: country, language: language, threshold: threshold, boost: boost)
+                try await model.addKeyword(site: site?.id, keyword: trimmed, domain: domain, country: country, language: language, threshold: threshold, boost: boost)
                 dismiss()
             } catch { self.error = AppModel.text(error) }
         }

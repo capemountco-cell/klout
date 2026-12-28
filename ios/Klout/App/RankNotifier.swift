@@ -11,6 +11,12 @@ enum RankNotifier {
 
     static var isEnabled: Bool { UserDefaults.standard.bool(forKey: enabledKey) }
 
+    /// On here, and not blocked in iOS Settings since.
+    static func isActive() async -> Bool {
+        guard isEnabled else { return false }
+        return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus != .denied
+    }
+
     /// Returns false when notifications are blocked in Settings.
     static func enable() async -> Bool {
         let center = UNUserNotificationCenter.current()
@@ -43,6 +49,17 @@ enum RankNotifier {
         guard isEnabled else { return }
         let seen = UserDefaults.standard.integer(forKey: seenKey)
         guard let new = try? await Backend.shared.alerts(after: seen), !new.isEmpty else { return }
+        // Many at once, after checking everything, arrive as one.
+        if new.count > 3 {
+            let content = UNMutableNotificationContent()
+            content.title = "\(new.count) ranking changes"
+            content.body = RankAlert.summary(new)
+            content.sound = .default
+            try? await UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: "rank-\(new[0].id)", content: content, trigger: nil))
+            markSeen(new[0].id)
+            return
+        }
         for alert in new.reversed() {
             let content = UNMutableNotificationContent()
             content.title = "“\(alert.keyword.keyword)”"

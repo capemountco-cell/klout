@@ -176,7 +176,7 @@ struct Keyword: Codable, Identifiable, Hashable {
     let bestPosition: Int?
     let lastUrl: String?
     let lastError: String?
-    let lastCheckedAt: Date?
+    var lastCheckedAt: Date?
     /// Checked every 3 hours until then, daily afterwards.
     var boostUntil: Date?
     /// True once there are two checks to compare. Missing in older caches.
@@ -248,5 +248,13 @@ struct RankAlert: Codable, Identifiable, Hashable {
         case "up": return "Moved up: \(from) to \(to)"
         default: return "Slipped: \(from) to \(to)"
         }
+    }
+
+    /// "2 up, 3 down. xtube to #8, flipagram to #1 and 3 more."
+    static func summary(_ alerts: [RankAlert]) -> String {
+        let up = alerts.filter(\.isGood).count, down = alerts.count - up
+        let counts = [up > 0 ? "\(up) up" : nil, down > 0 ? "\(down) down" : nil].compactMap { $0 }.joined(separator: ", ")
+        let named = alerts.prefix(2).map { "\($0.keyword.keyword) to \($0.toPosition.map { "#\($0)" } ?? "\(Config.rankDepth)+")" }.joined(separator: ", ")
+        return "\(counts). \(named)" + (alerts.count > 2 ? " and \(alerts.count - 2) more." : ".")
     }
 }

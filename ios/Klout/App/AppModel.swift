@@ -46,6 +46,11 @@ final class AppModel {
     private(set) var rankingsLoaded = false
     private(set) var rankingsError: String?
     private(set) var checking: Set<UUID> = []
+    /// How far "Check all" has come.
+    private(set) var checkingAll: (done: Int, total: Int)?
+    /// Whether the server checks every keyword once a day. nil until it's known.
+    private(set) var autoCheck: Bool?
+    private(set) var notifying = RankNotifier.isEnabled
     /// Set once the server says no Serper key has been added yet.
     private(set) var searchKeyMissing = false
 
@@ -91,6 +96,8 @@ final class AppModel {
             sites = try await backend.sites()
             if let siteID, !sites.contains(where: { $0.id == siteID }) { self.siteID = nil }
             DiskCache.save(sites, for: "sites")
+            // Without a website there can still be keywords to show.
+            if sites.isEmpty, !rankingsLoaded { await loadRankings() }
             phase = .ready
         } catch {
             if Self.isCancelled(error) { return }
@@ -117,6 +124,8 @@ final class AppModel {
     func addSite(name: String, host: String, currency: String) async throws -> UUID {
         let id = try await backend.addSite(name: name, host: host, currency: currency)
         await loadSites()
+        // Keywords tracked for this address before now belong to the site.
+        await loadRankings()
         return id
     }
 
@@ -265,7 +274,11 @@ final class AppModel {
 
     func loadRankings() async {
         #if DEBUG
-        if Demo.on { (keywords, alerts, rankingsLoaded) = (Demo.keywords, Demo.alerts, true); return }
+        // Once, so that what was checked or deleted since stays that way.
+        if Demo.on {
+            if !rankingsLoaded { (keywords, alerts, rankingsLoaded) = (Demo.keywords, Demo.alerts, true) }
+            return
+        }
         #endif
         do {
             async let k = backend.keywords()
@@ -280,8 +293,12 @@ final class AppModel {
         }
     }
 
-    func addKeyword(site: UUID, keyword: String, domain: String, country: String, language: String, threshold: Int, boost: Bool) async throws {
-        let id = try await backend.addKeyword(site: site, keyword: keyword, domain: domain, country: country, language: language, threshold: threshold)
+    /// Without a site, the address is only looked up in Google.
+    func addKeyword(site: UUID?, keyword: String, domain: String, country: String, language: String, threshold: Int, boost: Bool) async throws {
+        var home = site
+        if home == nil { home = try await backend.trackDomain(domain) }
+        guard let home else { return }
+        let id = try await backend.addKeyword(site: home, keyword: keyword, domain: domain, country: country, language: language, threshold: threshold)
         var failure: Error?
         if boost { do { _ = try await backend.setBoost(id, on: true) } catch { failure = error } }
         await loadRankings()
@@ -297,19 +314,80 @@ final class AppModel {
     }
 
     func check(_ id: UUID) async {
-        guard checking.insert(id).inserted else { return }
+        guard !checking.contains(id) else { return }
+        if let error = await runCheck(id) { report(error) } else { await loadRankings() }
+    }
+
+    /// Everything that wasn't checked in the last few minutes, three at a time.
+    func checkAll() async {
+        guard checkingAll == nil else { return }
+        let ids = Keyword.checkable(keywords).map(\.id).filter { !checking.contains($0) }
+        guard !ids.isEmpty else { return }
+        checkingAll = (0, ids.count)
+        defer { checkingAll = nil }
+        var waiting = ids[...], failure: Error?, stopped = false
+        await withTaskGroup(of: Error?.self) { group in
+            for _ in 0..<3 { if let id = waiting.popFirst() { group.addTask { await self.runCheck(id) } } }
+            for await error in group {
+                checkingAll?.done += 1
+                if let error {
+                    failure = failure ?? error
+                    // Without a key or searches left, the rest would fail the same way.
+                    if let e = error as? BackendError, e.isSearchLimit || e.isMissingSearchKey { (failure, stopped) = (e, true) }
+                } else { await loadRankings() }
+                if !stopped, let id = waiting.popFirst() { group.addTask { await self.runCheck(id) } }
+            }
+        }
+        if let failure { report(failure) }
+    }
+
+    private func runCheck(_ id: UUID) async -> Error? {
+        checking.insert(id)
         defer { checking.remove(id) }
+        #if DEBUG
+        if Demo.on {
+            try? await Task.sleep(for: .milliseconds(400))
+            if let i = keywords.firstIndex(where: { $0.id == id }) { keywords[i].lastCheckedAt = Date() }
+            return nil
+        }
+        #endif
         do {
             try await backend.checkRank(id)
             searchKeyMissing = false
-        } catch let e as BackendError where e.isMissingSearchKey {
-            searchKeyMissing = true
-            return
-        } catch {
-            if !Self.isCancelled(error) { rankingsError = Self.text(error) }
-            return
-        }
-        await loadRankings()
+            return nil
+        } catch { return error }
+    }
+
+    private func report(_ error: Error) {
+        if let e = error as? BackendError, e.isMissingSearchKey { searchKeyMissing = true }
+        else if !Self.isCancelled(error) { rankingsError = Self.text(error) }
+    }
+
+    // MARK: Automatic checks
+
+    func loadCheckSettings() async {
+        notifying = await RankNotifier.isActive()
+        #if DEBUG
+        if Demo.on { autoCheck = autoCheck ?? true; return }
+        #endif
+        if let on = try? await backend.autoCheck() { autoCheck = on }
+    }
+
+    func setAutoCheck(_ on: Bool) async throws {
+        let before = autoCheck
+        autoCheck = on
+        #if DEBUG
+        if Demo.on { return }
+        #endif
+        do { try await backend.setAutoCheck(on) } catch { autoCheck = before; throw error }
+    }
+
+    /// Returns false when iOS has notifications blocked.
+    func setNotifying(_ on: Bool) async -> Bool {
+        if on { notifying = await RankNotifier.enable(); return notifying }
+        RankNotifier.disable()
+        notifying = false
+        return true
     }
 
     func setThreshold(_ id: UUID, _ value: Int) async throws {

@@ -103,7 +103,7 @@ enum Demo {
     ]
     private static func keyword(_ domain: String, _ text: String, _ now: Int?, _ before: Int?, boost: Bool = false, compared: Bool = true) -> Keyword {
         Keyword(id: UUID(), siteId: site.id, keyword: text, domain: domain, country: "us", language: "en", alertThreshold: 3, lastPosition: now,
-                previousPosition: before, bestPosition: now, lastUrl: nil, lastError: nil, lastCheckedAt: Date(),
+                previousPosition: before, bestPosition: now, lastUrl: nil, lastError: nil, lastCheckedAt: Date().addingTimeInterval(-3600),
                 boostUntil: boost ? Date().addingTimeInterval(200_000) : nil, compared: compared, rankedPosition: now ?? before, rankedAt: Date().addingTimeInterval(now == nil ? -10_800 : 0))
     }
 
