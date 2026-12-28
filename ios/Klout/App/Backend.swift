@@ -301,6 +301,10 @@ actor Backend {
         try await rpc("klout_stats_live", ["_site_ids": sites.map(\.id.uuidString)])
     }
 
+    func presence(sites: [Site]) async throws -> [SitePresence] {
+        try await rpc("klout_site_presence", ["_site_ids": sites.map(\.id.uuidString)])
+    }
+
     /// The site a path was last viewed on.
     func pageSite(sites: [Site], path: String) async throws -> UUID? {
         try await rpc("klout_page_site", ["_site_ids": sites.map(\.id.uuidString), "_path": path])

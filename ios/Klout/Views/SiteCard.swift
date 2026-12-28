@@ -32,17 +32,15 @@ struct SiteRow: View {
     }
 }
 
-/// When the last visit was, in the fewest words.
+/// How many people are there, or when the last one was.
 struct SiteStatus: View {
     let site: Site
+    @Environment(AppModel.self) private var model
     var body: some View {
-        let ago = site.lastEventAt.map { Date().timeIntervalSince($0) }
-        let now = ago.map { $0 < 300 } == true
-        let text = site.lastEventAt.map { now ? "Online now" : $0.formatted(.relative(presentation: .named)) } ?? "No visits yet"
+        let online = model.presence[site.id]
         HStack(spacing: 6) {
-            if now { Circle().fill(Theme.positive).frame(width: 6, height: 6) }
-            Text(text).quiet().oneLine()
-                .accessibilityLabel(now || ago == nil ? text : "Last visit \(text)")
+            if let online, online > 0 { Circle().fill(Theme.positive).frame(width: 6, height: 6) }
+            Text(SitePresence.text(online: online, last: site.lastEventAt)).quiet().monospacedDigit().oneLine()
         }
     }
 }

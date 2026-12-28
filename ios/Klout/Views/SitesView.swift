@@ -15,7 +15,7 @@ struct SitesView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            Screen(name: "Sites", refresh: { await model.loadSites(); await model.loadOverview(); await model.loadRankings() }) {
+            Screen(name: "Sites", refresh: { await model.loadSites(); await model.loadPresence(); await model.loadOverview(); await model.loadRankings() }) {
                 Headline("Sites")
                 if model.siteID == nil, let online = model.online, online > 0 { LivePill(text: "\(Format.count(online)) online") }
             } actions: {
@@ -31,7 +31,11 @@ struct SitesView: View {
             .task(id: Scope(site: model.siteID, period: model.period, count: model.sites.count)) {
                 // Again every minute, so new visits show up by themselves.
                 while !Task.isCancelled {
-                    if model.siteID == nil { await model.loadOverview() }
+                    if model.siteID == nil {
+                        async let presence: Void = model.loadPresence()
+                        await model.loadOverview()
+                        await presence
+                    }
                     try? await Task.sleep(for: .seconds(60))
                 }
             }

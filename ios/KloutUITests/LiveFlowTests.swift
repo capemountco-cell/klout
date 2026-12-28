@@ -173,7 +173,7 @@ final class LiveFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["siteRow"].firstMatch.waitForExistence(timeout: 30))
         XCTAssertTrue(app.buttons["siteRow"].firstMatch.label.contains("xtube.fit"))
         let status = app.buttons["siteRow"].firstMatch.label
-        XCTAssertTrue(status.contains("Online now") || status.contains("Last visit"), "the visit shows on the list")
+        XCTAssertTrue(status.contains(" online") || status.contains("Last visit"), "the visit shows on the list")
         app.buttons["siteRow"].firstMatch.tap()
         XCTAssertTrue(app.buttons["editSite"].waitForExistence(timeout: 10))
         app.buttons["editSite"].tap()

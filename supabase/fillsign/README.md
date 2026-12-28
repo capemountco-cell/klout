@@ -42,6 +42,8 @@ next to other apps that share that project.
 
 - `0014_klout_local_days.sql`: days follow the viewer's time zone, and one day can be read by the hour.
 
+- `0015_klout_site_presence.sql`: how many people are on each site right now.
+
 All of it is already applied and deployed. The SQL lives outside
 `supabase/migrations` so Lovable never tries to run it against a Cloud database.
 
