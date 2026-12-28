@@ -1,9 +1,13 @@
 import SwiftUI
 
-/// A row that slides left to uncover a Delete button. Swiping only uncovers it: deleting takes a tap.
-struct SwipeToDelete<Content: View>: View {
+/// A keyword's row. Pulled right and let go, it checks the ranking again. Slid left, it uncovers a
+/// Delete button: deleting takes a tap.
+struct SwipeRow<Content: View>: View {
     let id: UUID
     let name: String
+    /// Why it can't be checked now, if it can't.
+    let wait: String?
+    let check: () -> Void
     let delete: () async throws -> Void
     @ViewBuilder let content: Content
     @Environment(AppModel.self) private var model
@@ -13,6 +17,9 @@ struct SwipeToDelete<Content: View>: View {
     @State private var error: String?
 
     private let width: CGFloat = 84
+    /// How far right it has to be pulled.
+    private let pull: CGFloat = 84
+    private var ready: Bool { wait == nil && (held ?? 0) >= pull }
     private var open: Bool { model.swiped == id }
 
     var body: some View {
@@ -20,6 +27,7 @@ struct SwipeToDelete<Content: View>: View {
         content
             .offset(x: shift)
             .allowsHitTesting(shift == 0)
+            .accessibilityAction(named: "Check now") { if wait == nil { check() } }
             .accessibilityAction(named: "Delete") { remove() }
             .background { SwipeReader(open: open, moved: move, ended: end, scrolled: close) }
             .overlay {
@@ -29,9 +37,36 @@ struct SwipeToDelete<Content: View>: View {
             .overlay(alignment: .trailing) {
                 if shift < 0 { button.offset(x: max(width + shift, 0)) }
             }
+            .overlay(alignment: .leading) { if shift > 0 { pulled(shift) } }
             .clipped()
+            .sensoryFeedback(.impact, trigger: ready) { _, now in now }
             .errorAlert($error)
+            #if DEBUG
+            .onAppear { if UserDefaults.standard.string(forKey: "pulled") == name { held = pull + 6 } }
+            #endif
             .onDisappear { if open { model.swiped = nil } }
+    }
+
+    /// What letting go will do, filling the space the row leaves.
+    private func pulled(_ shift: CGFloat) -> some View {
+        ZStack {
+            if let wait {
+                Text(wait).foregroundStyle(Theme.secondary)
+            } else {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.clockwise").rotationEffect(.degrees(min(shift / pull, 1) * 180))
+                    Text("Check")
+                }
+                .foregroundStyle(ready ? Color(rgb: 0x111214) : Theme.ink)
+            }
+        }
+        .font(.footnote.weight(.semibold)).oneLine().fixedSize()
+        .frame(width: max(shift - 8, 0)).frame(maxHeight: .infinity)
+        .background(wait != nil ? Theme.control : ready ? Theme.people : Theme.people.opacity(0.3))
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .padding(.leading, 4).padding(.vertical, 2)
+        .animation(.snappy(duration: 0.15), value: ready)
+        .accessibilityHidden(true)
     }
 
     private var button: some View {
@@ -53,11 +88,15 @@ struct SwipeToDelete<Content: View>: View {
     private func move(_ x: CGFloat) {
         let to = (open ? -width : 0) + x
         // Past the button it only gives a little.
-        held = min(to < -width ? -width + (to + width) / 4 : to, 0)
+        if to < -width { held = -width + (to + width) / 4 }
+        else if to <= 0 { held = to }
+        // An open row pushed right only closes.
+        else { held = open ? 0 : min(to, pull + 6 + max(to - pull - 6, 0) / 4) }
     }
 
     private func end(_ speed: CGFloat) {
         let opens = (held ?? 0) + speed * 0.12 < -width / 2
+        if ready { check() }
         withAnimation(.snappy(duration: 0.25)) {
             held = nil
             if opens { model.swiped = id } else if open { model.swiped = nil }
@@ -132,7 +171,9 @@ private struct SwipeReader: UIViewRepresentable {
         override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
             guard g === pan else { return super.gestureRecognizerShouldBegin(g) }
             let v = pan.velocity(in: self)
-            return abs(v.x) > abs(v.y) * 1.2 && (v.x < 0 || swipe?.open == true)
+            // A swipe that starts at the edge of the screen goes back a page.
+            let start = pan.location(in: nil).x - pan.translation(in: nil).x
+            return abs(v.x) > abs(v.y) * 1.2 && (v.x < 0 || swipe?.open == true || start > 30)
         }
 
         // The page waits for the row to turn a swipe down before it scrolls.

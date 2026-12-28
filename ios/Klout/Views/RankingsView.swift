@@ -116,7 +116,8 @@ private struct KeywordRows: View {
         VStack(spacing: 0) {
             ForEach(keywords) { k in
                 // The country matters only when a phrase is tracked in several.
-                SwipeToDelete(id: k.id, name: k.keyword) { try await model.deleteKeyword(k.id) } content: {
+                SwipeRow(id: k.id, name: k.keyword, wait: model.checking.contains(k.id) ? "Checking" : k.checkedRecently() ? "Just checked" : nil,
+                         check: { Task { await model.check(k.id) } }, delete: { try await model.deleteKeyword(k.id) }) {
                     NavigationLink(value: Route.keyword(k.id)) { KeywordRow(keyword: k, showsCountry: keywords.contains { $0.id != k.id && $0.keyword == k.keyword }) }
                         .buttonStyle(RowStyle())
                         .accessibilityIdentifier("keywordRow")

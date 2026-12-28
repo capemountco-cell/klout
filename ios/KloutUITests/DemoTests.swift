@@ -276,10 +276,22 @@ final class DemoTests: XCTestCase {
         delete.tap()
         XCTAssertTrue(row.waitForNonExistence(timeout: 10), "the keyword is gone")
         XCTAssertEqual(rows.count, 7)
-        // A tap still opens a keyword.
+        // Pulled right, it's checked again.
         app.reveal(other)
+        let left = other.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+        left.press(forDuration: 0.05, thenDragTo: left.withOffset(CGVector(dx: 150, dy: 0)))
+        XCTAssertFalse(delete.exists)
+        // A tap still opens a keyword.
+        XCTAssertTrue(other.waitForExistence(timeout: 5))
         other.tap()
         XCTAssertTrue(app.descendants(matching: .any)["rankChart"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Checked"].waitForExistence(timeout: 10), "a pull to the right checks the ranking")
+
+        app.terminate()
+        app.launchArguments += ["-pulled", "free workout videos"]
+        app.launch()
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 60))
+        shot("demo-24b-pulled")
     }
 
     func testTodayAndYesterday() {
