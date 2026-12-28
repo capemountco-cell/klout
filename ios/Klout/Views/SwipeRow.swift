@@ -49,12 +49,13 @@ struct SwipeRow<Content: View>: View {
 
     /// What letting go will do, filling the space the row leaves.
     private func pulled(_ shift: CGFloat) -> some View {
-        ZStack {
+        let turn: Double = min(Double(shift / pull), 1) * 180
+        return ZStack {
             if let wait {
                 Text(wait).foregroundStyle(Theme.secondary)
             } else {
                 HStack(spacing: 4) {
-                    Image(systemName: "arrow.clockwise").rotationEffect(.degrees(min(shift / pull, 1) * 180))
+                    Image(systemName: "arrow.clockwise").rotationEffect(Angle(degrees: turn))
                     Text("Check")
                 }
                 .foregroundStyle(ready ? Color(rgb: 0x111214) : Theme.ink)
