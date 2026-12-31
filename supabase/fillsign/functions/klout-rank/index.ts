@@ -19,6 +19,8 @@ const reply = (body: unknown, status = 200) =>
 
 type Job = { id: string; keyword: string; domain: string; country: string; language: string };
 
+const NO_CREDITS = "Serper is out of credits";
+
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 // Serper refuses bursts, so searches start a quarter of a second apart.
@@ -38,14 +40,16 @@ async function searchPage(key: string, job: Job, page: number, tries = 5): Promi
     signal: AbortSignal.timeout(15_000),
   });
   if (!res.ok) {
-    await res.body?.cancel();
+    const said = await res.json().then((b) => String(b?.message ?? ""), () => "");
     // Another check may be running at the same moment.
     if (res.status === 429 && tries > 1) {
       await sleep(1000 + Math.random() * 1500);
       return searchPage(key, job, page, tries - 1);
     }
     if (res.status === 401 || res.status === 403) throw new Error("Serper rejected the API key");
-    throw new Error(`Google search failed (${res.status})`);
+    // Serper answers 400 for this, like for a malformed search.
+    if (/credit/i.test(said)) throw new Error(NO_CREDITS);
+    throw new Error(`Google search failed (${res.status}${said ? `: ${said.slice(0, 80)}` : ""})`);
   }
   const data = await res.json();
   return Array.isArray(data.organic) ? data.organic : [];
@@ -94,7 +98,16 @@ Deno.serve(async (req) => {
     let row: Record<string, unknown> = {};
     try {
       // Counted here as well, so a check that fails half way is charged right.
-      const r = await check((page) => (used++, searchPage(key, job, page)), job.domain, ranked.has(job.id));
+      const r = await check(async (page) => {
+        used++;
+        try {
+          return await searchPage(key, job, page);
+        } catch (e) {
+          // Serper doesn't charge for a search it turned down, so the day's limit doesn't either.
+          used--;
+          throw e;
+        }
+      }, job.domain, ranked.has(job.id));
       row = { _position: r.found?.position ?? null, _url: r.found?.url ?? null, _title: r.found?.title ?? null, _depth: r.depth, _seen_in: r.seenIn, _searches: r.searches };
       checked++;
     } catch (e) {
